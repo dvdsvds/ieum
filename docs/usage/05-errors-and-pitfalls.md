@@ -7,12 +7,21 @@
 | `EventLoop()` | epoll, eventfd 생성 실패 (fd 한도 등) | `std::system_error` | |
 | `TcpListener(...)` | IPv4 주소가 아님 | `std::invalid_argument` | `itda: bad IPv4 address: ...` |
 | `TcpListener(...)` | 포트 사용 중, 권한 없음 | `std::system_error` | `listen: Address already in use` |
+| `connect(host, port, deadline)` | 마감이 지남 | `std::system_error`, 코드 `std::errc::timed_out` | `connect: Connection timed out` |
+| `connect(...)` | 거절됨, 도달 불가 | `std::system_error` | `connect: Connection refused` |
+| `connect(...)` | 이름을 찾지 못함 | `std::runtime_error` | `itda: cannot resolve ...` |
+| `http::get`, `post`, `fetch` | URL이 http://가 아님(https 포함), 포트나 메서드나 헤더가 잘못됨 | `std::invalid_argument` | `itda: the client does not support https` |
+| `http::get`, `post`, `fetch` | 응답이 잘못됨, 본문이 `max_body_size` 초과, 본문이 모자란 채 끊김 | `std::runtime_error` | `itda: malformed response: ...` |
+| `http::get`, `post`, `fetch` | 접속 실패, 마감(`timeout`) 지남 | `std::system_error` | `connect: ...`, `timed_out` |
+| `EventLoop::current()`, `itda::sleep_for` | 이 스레드에 도는 루프가 없음 | `std::logic_error` | `itda: no EventLoop is running on this thread` |
 | `listener.accept()` | fd 고갈 (`EMFILE`, `ENFILE`), 메모리 부족 | `std::system_error` | `accept4: ...` |
 | `stream.read_some(buf, deadline)` | 마감이 지남 | `std::system_error`, 코드 `std::errc::timed_out` | `recv: Connection timed out` |
 | `stream.read_some(...)` | 상대가 연결을 리셋함 등 | `std::system_error` | `recv: Connection reset by peer` |
 | `stream.write_all(data, deadline)` | 마감이 지남 | `std::system_error`, 코드 `std::errc::timed_out` | `send: Connection timed out` |
 | `stream.write_all(...)` | 상대가 이미 끊음 | `std::system_error` | `send: Broken pipe` (프로세스는 종료되지 않습니다) |
 | `read_some`, `write_all`, `readable`, `writable` | 같은 fd의 같은 방향을 동시에 둘 기다림 | `std::logic_error` | `itda: fd already awaited for this event` |
+| `TlsContext(...)` | 인증서/키 파일 오류, 안 맞음, 암호 걸린 키 | `std::runtime_error` | `itda: loading the certificate and key: ...` |
+| `TlsStream::handshake` 등 | 마감 지남, 프로토콜 오류, 상대가 닫음 | `std::system_error` | `timed_out`, `protocol_error`, `connection_reset` ([7](07-tls.md#오류)) |
 | 핸들러 | 예외를 던짐 | (서버가 처리) | 500 응답 후 연결 닫힘 |
 | `spawn`한 작업 | 처리하지 않은 예외 | (루프가 처리) | `itda: task failed: ...`를 표준 오류에 출력하고 그 작업만 끝남 |
 

@@ -13,6 +13,7 @@ itda의 코드를 이해하는 데 필요한 지식을 순서대로 정리했습
 | 7 | [빌드와 테스트](07-build-test.md) | CMake, sanitizer, 반복 실행과 변이 시험 | `CMakeLists.txt`, `tests/` |
 | 8 | [벤치마크](08-benchmarking.md) | 지표, 공정한 비교, 함정, 이 프로젝트의 개선 과정 | `bench/`, `docs/benchmarks/` |
 | 9 | [요청 하나의 전체 흐름](09-walkthrough.md) | `curl` 한 번이 코드를 지나가는 21단계, 실습 | 전체 연결 |
+| 10 | [TLS](10-tls.md) | 핸드셰이크, 인증서, OpenSSL 논블로킹 규칙, BIO, close_notify, 측정, 다음 단계 | `tls.cpp` |
 | - | [용어집](glossary.md) | | |
 
 ## 읽는 방법

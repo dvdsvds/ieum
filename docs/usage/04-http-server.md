@@ -12,19 +12,19 @@ itda::http::run(8080, [](const itda::http::Request &request) {
 
 `run`은 이벤트 루프와 리스너를 만들고, SIGINT/SIGTERM(Ctrl-C)을 받으면 서버를 멈춘 뒤 **리턴**합니다. 리턴할 때 시그널 처리는 원래대로 돌려 놓습니다. 서버가 도는 동안 호출한 스레드를 막습니다.
 
-핸들러는 아래 네 모양 중 아무거나 됩니다.
+핸들러는 요청을 **값으로**(`Request`) 받는 함수입니다. 서버가 요청을 이동시켜 넘기므로 복사 비용이 없고, 핸들러가 코루틴이어도 요청의 수명을 걱정할 필요가 없습니다. 아래 모양 중 아무거나 됩니다.
 
 | 모양 | 용도 |
 |---|---|
-| `Response f(const Request &)` | 기다릴 일이 없는 보통 핸들러 |
-| `Task<Response> f(const Request &)` | `co_await`가 필요한 핸들러 |
-| `Response f(EventLoop &, const Request &)` | 루프가 필요하지만 기다리지는 않음 |
-| `Task<Response> f(EventLoop &, const Request &)` | `loop.sleep_for` 등을 `co_await`할 때 |
+| `Response f(Request)` | 기다릴 일이 없는 보통 핸들러 |
+| `Task<Response> f(Request)` | `co_await`가 필요한 핸들러 |
+| `... f(const Request &)` | 요청을 읽기만 할 때. 이동도 복사도 없이 가장 가볍습니다 |
+| `... f(EventLoop &, Request)` | 루프가 꼭 필요할 때(보통은 `itda::sleep_for`로 충분합니다) |
 
 ```cpp
 itda::http::run({.host = "0.0.0.0", .port = 8082, .limits = {.max_connections = 10'000}},
-    [](itda::EventLoop &loop, const itda::http::Request &) -> itda::Task<itda::http::Response> {
-        co_await loop.sleep_for(std::chrono::milliseconds(200));
+    [](itda::http::Request) -> itda::Task<itda::http::Response> {
+        co_await itda::sleep_for(std::chrono::milliseconds(200));
         co_return itda::http::Response{.body = "done after 200 ms\n"};
     });
 ```
@@ -59,22 +59,38 @@ loop.spawn(itda::http::serve(loop, listener, handle));
 loop.run();
 ```
 
-`Handler`는 `std::function<Task<Response>(const Request &)>`이므로 일반 함수, 람다, 함수 객체를 모두 쓸 수 있습니다. 서버는 연결마다 요청을 읽어 해석하고, 핸들러를 부르고, 돌려받은 응답을 보냅니다. 한 연결에서 요청 여러 개가 올 수 있고(keep-alive), 응답은 요청 순서대로 나갑니다. 이 절의 나머지(요청, 응답, 제한)는 `run`과 `serve`에 똑같이 적용됩니다.
+`Handler`는 `std::function<Task<Response>(Request &&)>`이므로 `Request`를 값이나 `const Request &`로 받는 코루틴 함수, 람다, 함수 객체를 모두 쓸 수 있습니다. (`Task`를 돌려줘야 하므로 보통 함수는 `run`을 쓰는 편이 쉽습니다.) 서버는 연결마다 요청을 읽어 해석하고, 핸들러를 부르고, 돌려받은 응답을 보냅니다. 한 연결에서 요청 여러 개가 올 수 있고(keep-alive), 응답은 요청 순서대로 나갑니다. 이 절의 나머지(요청, 응답, 제한)는 `run`과 `serve`에 똑같이 적용됩니다.
 
 ## Request: 받은 요청
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
 | `method` | `std::string` | `"GET"`, `"POST"` 등. 대소문자 그대로 |
-| `target` | `std::string` | 요청 대상 전체. **쿼리 문자열이 붙어 있고 퍼센트 디코딩은 하지 않습니다** (`/a?x=1`) |
+| `target` | `std::string` | 요청 대상 전체. 쿼리 문자열이 붙어 있습니다 (`/a?x=1`) |
 | `minor_version` | `int` | HTTP/1.1이면 1, HTTP/1.0이면 0 |
 | `headers` | `std::vector<Header>` | 받은 순서와 대소문자 그대로. `Header`는 `name`, `value` |
 | `body` | `std::string` | 본문. `Content-Length`든 chunked든 이미 다 읽은 상태입니다 |
-| `header(name)` | `std::optional<std::string_view>` | 이름의 대소문자를 구분하지 않고 **첫 번째** 값을 찾습니다 |
+| `params` | `std::vector<Header>` | `Router`가 채운 경로 매개변수 |
 
-- `header()`가 돌려주는 값은 `string_view`입니다. 응답 헤더에 넣을 때는 `std::string(값)`으로 복사하세요 (`value_or`의 결과를 `Header`에 바로 넣으면 컴파일되지 않습니다).
-- `request`는 핸들러가 끝날 때까지만 유효합니다. `co_await` 뒤에도 쓸 수 있지만, 핸들러 밖으로 참조를 가져가면 안 됩니다.
-- 경로와 쿼리를 나누려면 직접 잘라야 합니다: `target.substr(0, target.find('?'))`.
+값을 읽는 함수는 모두 **복사본(`std::string`)**을 돌려줘서 댕글링 걱정이 없습니다. 없으면 두 번째 인자(기본 빈 문자열)를 돌려줍니다.
+
+| 함수 | 설명 |
+|---|---|
+| `header(name, 기본값 = "")` | 이름의 대소문자를 구분하지 않고 **첫 번째** 값 |
+| `param(name, 기본값 = "")` | `Router` 경로 매개변수 (`/users/:id`의 `id`) |
+| `query(name, 기본값 = "")` | 쿼리 문자열의 첫 `name=값`. **퍼센트 디코딩하고 `+`는 공백으로** 바꿉니다 |
+| `has_header(name)`, `has_param(name)`, `has_query(name)` | 있는지 확인. `?flag`처럼 값이 없어도 있는 것으로 봅니다 |
+| `path()` | 쿼리를 뺀 경로 (복사본) |
+| `header_view(name)`, `path_view()` | **고급용**: 복사 없이 `string_view`를 돌려줌. 이 `Request`가 살아 있는 동안만 유효합니다 |
+
+```cpp
+auto page = request.query("page", "1");        // "/list?page=3&q=a%20b" -> "3"
+auto type = request.header("content-type");    // 없으면 ""
+```
+
+- 핸들러 밖으로 가져가야 하는 값은 위의 `std::string` 함수로 읽으세요. `Request`를 값으로 받았다면 핸들러 안에서는 코루틴이 `co_await`로 멈춘 뒤에도 안전하게 쓸 수 있습니다.
+- `Request`를 값 대신 `const Request &`로 받아도 됩니다. 서버가 핸들러 작업이 끝날 때까지 요청을 들고 있으므로 `co_await` 뒤에도 안전하고, 이동조차 하지 않아 가장 가볍습니다. 다만 요청을 다른 곳(다른 작업이나 저장소)으로 넘길 계획이면 값으로 받아 소유하세요.
+- 퍼센트 디코딩이 필요한 다른 문자열은 `http::url_decode(text, plus_as_space = false)`를 쓰세요. 잘못된 `%` 표기는 그대로 둡니다.
 
 ## Response: 보낼 응답
 
@@ -128,7 +144,7 @@ http::run(8081, router);
 |---|---|
 | 등록 | `get`, `post`, `put`, `patch`, `del`. 핸들러 모양은 `run`과 같고(`f(request)`, `f(loop, request)`, `Response` 또는 `Task<Response>`), 체인으로 이어 씁니다 |
 | 패턴 | 정확한 경로, 또는 `:name` 구간이 들어간 경로(`/users/:id`). `:name`은 비어 있지 않은 한 구간에만 맞고 `request.param("name")`으로 읽습니다 |
-| 쿼리 | 경로 비교에서 제외됩니다. `request.path()`는 쿼리를 뺀 경로입니다. 쿼리 문자열 해석은 없습니다 |
+| 쿼리 | 경로 비교에서 제외됩니다. `request.query("이름")`으로 읽습니다 |
 | 디코딩 | 경로 매개변수는 퍼센트 디코딩을 하지 않은 원문입니다 |
 | 순서 | 먼저 등록한 경로가 먼저 맞습니다 (`/users/me`를 `/users/:id`보다 먼저 등록) |
 | 405 | 경로는 맞지만 메서드가 없으면 `405`와 `Allow: GET, POST`처럼 가능한 메서드 목록 |
@@ -137,7 +153,7 @@ http::run(8081, router);
 | 끝 슬래시 | `/a`와 `/a/`는 다른 경로입니다. `/users/`는 `:id`에 맞지 않아 404입니다 |
 | 와일드카드 | 없습니다 |
 
-`Router`는 복사해서 `run`에 넘기므로, `run`을 부른 뒤에 경로를 더 등록해도 반영되지 않습니다. 낮은 수준 `serve`에는 `[&loop](const Request &r) { return router(loop, r); }`로 연결합니다. `router`가 서버보다 오래 살아야 합니다.
+`Router`는 요청을 복사하지 않고 그대로 핸들러에 넘깁니다(고정 경로는 문자열 비교만 하고, 경로 매개변수가 있는 패턴일 때만 경로를 구간으로 나눕니다). `Router`는 복사해서 `run`에 넘기므로, `run`을 부른 뒤에 경로를 더 등록해도 반영되지 않습니다. 낮은 수준 `serve`에는 `[&loop](const Request &r) { return router(loop, r); }`로 연결합니다. `router`가 서버보다 오래 살아야 합니다.
 
 아래는 경로 매개변수, 본문 되돌리기, 대기, 제한 설정을 보여 주는 예제입니다 ([examples/http_router.cpp](../../examples/http_router.cpp)).
 
@@ -259,7 +275,7 @@ loop.spawn(http::serve(loop, listener, handle, http::Timeouts{}, limits));
 
 ## 서버 안전 수칙
 
-- 인터넷에 직접 노출하지 마세요. TLS가 없고 핸들러 시간 제한도 없습니다. 리버스 프록시(nginx 등) 뒤에서 쓰세요.
+- 인터넷에 직접 노출하지 마세요. 핸들러 시간 제한이 없습니다. TLS는 [7. TLS](07-tls.md)의 `serve_tls`로 켤 수 있습니다. 리버스 프록시(nginx 등) 뒤에서 쓰세요.
 - 핸들러에서 블로킹 호출(동기 DB, `sleep`, 큰 파일 읽기)을 하지 마세요. 모든 연결이 멈춥니다.
 - 큰 응답은 전부 메모리에 만들어 보냅니다. 파일 서빙이나 스트리밍에는 아직 맞지 않습니다.
 

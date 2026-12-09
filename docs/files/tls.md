@@ -1,6 +1,6 @@
 # tls.hpp / tls.cpp
 
-OpenSSL 3으로 서버 쪽 TLS를 붙이는 선택 모듈입니다. `-DITDA_TLS=ON`일 때만 빌드되고 타깃은 `itda::tls`입니다. 암호 코드는 직접 구현하지 않고 OpenSSL에 맡깁니다.
+OpenSSL 3으로 서버 쪽 TLS를 붙이는 선택 모듈입니다. 쓰는 방법은 [사용법 7](../usage/07-tls.md), 배경 지식과 결정 이유, 측정, 다음 단계는 [학습 10](../learn/10-tls.md)입니다. `-DITDA_TLS=ON`일 때만 빌드되고 타깃은 `itda::tls`입니다. 암호 코드는 직접 구현하지 않고 OpenSSL에 맡깁니다.
 
 ## 구성
 
@@ -34,6 +34,17 @@ OpenSSL 3으로 서버 쪽 TLS를 붙이는 선택 모듈입니다. `-DITDA_TLS=
 - 잘못된 요청에 400, TLS 포트에 평문 접속은 닫힘, 이후에도 서버가 정상
 - 핸드셰이크 타임아웃 (연결만 하고 말이 없는 클라이언트)
 - 없는 인증서 파일은 `std::runtime_error`
+
+## 코드를 고칠 때 지킬 것
+
+| 규칙 | 이유 |
+|---|---|
+| 모든 `SSL_*` 호출 앞에 `ERR_clear_error()` | 오류 큐는 스레드 전역이라 찌꺼기가 `SSL_get_error`를 오염시킴 |
+| `WANT_READ`/`WANT_WRITE` 뒤에는 같은 호출을 같은 인자로 재시도 | OpenSSL 규칙. 읽기가 `WANT_WRITE`를, 쓰기가 `WANT_READ`를 낼 수 있어 `next()`가 구분 없이 처리 |
+| 오류가 나면 `broken_`을 세움 | 소멸자가 오류 난 연결에 close_notify를 보내지 않게 함 |
+| BIO 콜백은 `EAGAIN`/`EINTR`에 `BIO_set_retry_*` 표시 | 빠뜨리면 재시도 가능한 상태가 치명적 오류가 됨 |
+| `TlsStream`을 옮기지 않음 | `SSL`이 BIO를 소유하고 BIO에 fd가 들어 있음 |
+| `TlsContext`에서 실패하면 `SSL_CTX_free` 후 던짐 | 생성자가 던지면 소멸자가 불리지 않음 |
 
 ## 아직 없는 것
 

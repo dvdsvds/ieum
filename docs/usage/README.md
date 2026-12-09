@@ -10,6 +10,21 @@ itda를 가져다 쓰는 사람을 위한 문서입니다. 라이브러리 내�
 | 4 | [HTTP 서버](04-http-server.md) | 핸들러, 요청과 응답, 라우팅, 제한 |
 | 5 | [오류와 흔한 실수](05-errors-and-pitfalls.md) | 어디서 어떤 예외가 나는지, 지켜야 할 규칙 |
 | 6 | [API 레퍼런스](06-api-reference.md) | 공개 타입과 함수 전체 |
+| 7 | [TLS](07-tls.md) | HTTPS 서버, 인증서 준비, `TlsStream`, 오류와 제약 |
+| 8 | [HTTP 클라이언트](08-http-client.md) | `http::get`, `post`, `fetch`, `block_on`, `connect` |
+
+## 원칙: 참조와 포인터 없이
+
+자주 쓰는 길에서는 참조, 포인터, `string_view`를 직접 다루지 않아도 됩니다.
+
+| 하고 싶은 일 | 쓰는 것 |
+|---|---|
+| 요청 받기 | 핸들러가 `Request`를 **값으로** 받음 (서버가 이동시켜 주므로 복사 비용이 없음) |
+| 헤더, 경로 매개변수, 쿼리 읽기 | `request.header("x")`, `param("id")`, `query("q")`가 `std::string`을 돌려줌 |
+| 기다리기 | `co_await itda::sleep_for(200ms)`. `EventLoop &`를 넘길 필요가 없음 |
+| 코루틴을 `main`에서 실행 | `itda::block_on(task)` |
+
+헤더 하나(`#include "itda/itda.hpp"`)로 task, 루프, TCP, HTTP가 모두 들어옵니다 (TLS 제외).
 
 ## 30초 시작
 
@@ -42,18 +57,20 @@ curl -i http://127.0.0.1:8080/x    # 404
 | `EventLoop` | 한 스레드에서 모든 연결을 돌리는 반복문. `spawn`으로 작업을 넣고 `run`으로 돌립니다 |
 | `TcpListener`, `TcpStream` | 연결을 받는 소켓과 연결된 소켓 |
 | `http::run` | 서버를 한 번에 띄우는 함수. 루프, 리스너, Ctrl-C 종료까지 처리 |
+| `http::get`, `http::post` | HTTP 클라이언트. `itda::block_on`으로 바로 실행 |
 | `http::serve` | `run`이 안에서 쓰는 낮은 수준 `Task`. 루프와 리스너를 직접 다룰 때 씀 |
 
 ## 지금 할 수 있는 것과 없는 것
 
 | 있음 | 없음 |
 |---|---|
-| IPv4 TCP 서버 | IPv6, 클라이언트 `connect`, UDP, Unix 소켓 |
+| IPv4 TCP 서버와 `connect`, http:// 클라이언트 | IPv6, UDP, Unix 소켓, https 클라이언트 |
 | HTTP/1.0, 1.1 서버 (keep-alive, pipelining, chunked 요청) | HTTP/2, 스트리밍 응답, 웹소켓 |
-| 읽기와 쓰기 마감 시각, 연결 수 제한 | TLS, 작업 취소, 핸들러 실행 시간 제한 |
+| 읽기와 쓰기 마감 시각, 연결 수 제한 | 작업 취소, 핸들러 실행 시간 제한 |
+| TLS 1.2/1.3 서버 (OpenSSL 3, 선택 모듈, [7](07-tls.md)) | SNI, ALPN, 클라이언트 인증서, 클라이언트 쪽 TLS |
 | 단일 스레드 이벤트 루프 | 여러 스레드로 나눠 처리 |
 
-TLS가 없으므로 인터넷에 직접 노출하지 말고 리버스 프록시 뒤에서 쓰세요.
+핸들러 실행 시간 제한이 없으므로 인터넷에 직접 노출하지 말고 리버스 프록시 뒤에서 쓰세요. TLS는 선택 모듈이며 [7. TLS](07-tls.md)에 있습니다.
 
 ## 요구 사항
 
