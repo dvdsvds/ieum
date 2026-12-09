@@ -87,6 +87,24 @@ HTTP/1.0, 1.1 서버입니다. 사용법은 [usage/04](../usage/04-http-server.m
 - 쉬는 동안 `sleep_for`를 쓰는 이유: fd 고갈 중에는 새 fd(타이머 등)를 만들 수 없기 때문입니다.
 - 503 응답은 `send_now`(한 번만 시도)라서 상대가 느리면 전달되지 않을 수 있습니다. 거절 때문에 서버가 막히지 않는 쪽을 택했습니다.
 
+## `run`: 한 줄 진입점
+
+`run(options, handler)`는 `detail::run_impl`을 부르는 템플릿입니다.
+
+- `detail::adapt`가 사용자 핸들러를 `LoopHandler`로 바꿉니다. `f(loop, request)`가 호출되면 그것을, 아니면 `f(request)`를 부르고, 결과가 `Response`이면 `detail::ready`(바로 `co_return`하는 코루틴)로 `Task<Response>`에 감쌉니다.
+- `run_impl`은 `EventLoop`와 `TcpListener`를 만들고, `sigaction`으로 SIGINT/SIGTERM에 `loop.stop()`을 거는 핸들러를 설치하고(`stop`은 시그널에서 불러도 안전), `serve`를 `spawn`한 뒤 `run()`합니다. 리턴하기 전에 원래 시그널 처리를 복원합니다.
+- 현재 루프를 가리키는 전역(`g_running`) 하나를 쓰므로 `run`은 동시에 하나만 돌 수 있습니다.
+- 기본 `host`를 `127.0.0.1`로 둔 것은 실수로 외부에 노출하지 않게 하기 위해서입니다.
+- 위 동작은 `http_server`(동기 핸들러)와 `http_run_async`(코루틴 핸들러)를 실행하고 SIGINT, SIGTERM으로 종료 코드 0이 나오는 것까지 직접 확인했습니다. 전용 자동 테스트는 아직 없습니다.
+
+## Response 헬퍼와 Router
+
+- `Response::text/html/json/redirect`는 정적 함수입니다. `make`(private)가 `Content-Type` 하나가 든 `Response`를 만듭니다. private 정적 함수만 있어서 `Response`는 여전히 집합체이고 `Response{.status = ...}` 지정 초기화가 됩니다.
+- `Router`는 경로(`/`로 나눈 구간 목록)와 `LoopHandler`를 등록 순서대로 보관하고, 요청마다 순서대로 훑어 처음 맞는 경로를 씁니다. 구간은 빈 구간도 구간으로 세므로 `/users/`는 `/users/:id`에 맞지 않습니다.
+- 경로 매개변수가 없으면 요청을 그대로 넘기고, 있으면 `Request`를 복사해 `params`를 채운 뒤 넘깁니다 (복사본은 `operator()` 코루틴 프레임에 있어 핸들러가 끝날 때까지 삽니다. 본문이 크면 복사 비용이 듭니다).
+- 메서드가 틀리면 맞은 경로들의 메서드를 모아 `405`의 `Allow`로 보냅니다. 어느 경로에도 안 맞으면 404. `HEAD`는 `GET` 경로에 맞춥니다.
+- 패턴이 `/`로 시작하지 않으면 등록할 때 `std::invalid_argument`를 던집니다.
+
 ## 설계 메모
 
 - 핸들러 실행 시간에는 마감이 없습니다. 핸들러에서 `co_await`로 기다리는 것은 허용되고 다른 연결을 막지 않습니다.

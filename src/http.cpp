@@ -2,9 +2,11 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <csignal>
 #include <memory>
 #include <span>
 #include <sys/resource.h>
+#include <stdexcept>
 #include <system_error>
 
 namespace itda::http {
@@ -101,6 +103,63 @@ std::size_t default_max_connections() noexcept {
 std::optional<std::string_view> Request::header(std::string_view name) const noexcept {
     for (const auto &h : headers) if (iequals(h.name, name)) return h.value;
     return std::nullopt;
+}
+
+std::optional<std::string_view> Request::param(std::string_view name) const noexcept {
+    for (const auto &p : params) if (p.name == name) return p.value;
+    return std::nullopt;
+}
+
+std::string_view Request::path() const noexcept { return std::string_view(target).substr(0, target.find('?')); }
+
+namespace {
+std::vector<std::string_view> split_path(std::string_view path) {
+    std::vector<std::string_view> parts;
+    for (std::size_t at = 0;;) {
+        const auto slash = path.find('/', at);
+        parts.push_back(path.substr(at, slash == std::string_view::npos ? slash : slash - at));
+        if (slash == std::string_view::npos) return parts;
+        at = slash + 1;
+    }
+}
+
+bool match(const std::vector<std::string> &pattern, const std::vector<std::string_view> &parts, std::vector<Header> &params) {
+    if (pattern.size() != parts.size()) return false;
+    params.clear();
+    for (std::size_t i = 0; i < pattern.size(); ++i) {
+        if (pattern[i].starts_with(':')) {
+            if (parts[i].empty()) return false;
+            params.push_back({pattern[i].substr(1), std::string(parts[i])});
+        } else if (pattern[i] != parts[i]) return false;
+    }
+    return true;
+}
+} // namespace
+
+Router &Router::add(std::string method, std::string pattern, LoopHandler handler) {
+    if (pattern.empty() || pattern.front() != '/') throw std::invalid_argument("route pattern must start with '/'");
+    std::vector<std::string> segments;
+    for (const auto part : split_path(pattern)) segments.emplace_back(part);
+    routes_.push_back({std::move(method), std::move(segments), std::move(handler)});
+    return *this;
+}
+
+Task<Response> Router::operator()(EventLoop &loop, const Request &request) const {
+    const auto parts = split_path(request.path());
+    std::vector<Header> params;
+    std::string allowed;
+    for (const auto &route : routes_) {
+        if (!match(route.segments, parts, params)) continue;
+        if (route.method == request.method || (route.method == "GET" && request.method == "HEAD")) {
+            if (params.empty()) co_return co_await route.handler(loop, request);
+            Request copy = request; // the copy carries the parameters and lives in this frame while the handler runs
+            copy.params = std::move(params);
+            co_return co_await route.handler(loop, copy);
+        }
+        if (allowed.find(route.method) == std::string::npos) allowed += (allowed.empty() ? "" : ", ") + route.method;
+    }
+    if (!allowed.empty()) co_return Response{.status = 405, .headers = {{"Allow", std::move(allowed)}}, .body = "method not allowed\n"};
+    co_return Response{.status = 404, .body = "not found\n"};
 }
 
 Head parse_head(std::string_view text) {
@@ -211,5 +270,26 @@ ChunkedDecoder::Status ChunkedDecoder::feed(std::string &buffer, std::string &bo
 }
 
 Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts, Limits limits) { return detail::accept_loop(loop, listener, std::move(handler), timeouts, limits, true, plain_session); }
+
+namespace {
+EventLoop *g_running = nullptr;
+void on_signal(int) { if (g_running) g_running->stop(); } // stop() is signal-safe
+} // namespace
+
+void detail::run_impl(const Options &options, LoopHandler handler) {
+    EventLoop loop;
+    TcpListener listener(loop, options.host, options.port);
+    g_running = &loop;
+    struct sigaction action{}, old_int{}, old_term{};
+    action.sa_handler = on_signal;
+    sigemptyset(&action.sa_mask);
+    sigaction(SIGINT, &action, &old_int);
+    sigaction(SIGTERM, &action, &old_term);
+    loop.spawn(serve(loop, listener, [&loop, handler = std::move(handler)](const Request &request) { return handler(loop, request); }, options.timeouts, options.limits));
+    loop.run();
+    sigaction(SIGINT, &old_int, nullptr);
+    sigaction(SIGTERM, &old_term, nullptr);
+    g_running = nullptr;
+}
 
 } // namespace itda::http

@@ -3,6 +3,16 @@
 **ieum-net** 프로젝트의 C++20 코루틴 기반 네트워크 라이브러리입니다 (Linux, epoll). 초기 개발 단계이며 API는 바뀔 수 있습니다. 이름은 "잇다(연결하다)"에서 왔습니다.
 
 ```cpp
+#include "itda/http.hpp"
+
+int main() {
+    itda::http::run(8080, [](const itda::http::Request &) { return itda::http::Response{.body = "hello from itda\n"}; });
+}
+```
+
+HTTP 서버는 이 정도면 됩니다 ([http_server.cpp](examples/http_server.cpp)). 코루틴으로 TCP를 직접 다루는 낮은 수준 API도 있습니다.
+
+```cpp
 itda::Task<> session(itda::TcpStream stream) {
     std::array<std::byte, 4096> buffer;
     while (auto n = co_await stream.read_some(buffer)) co_await stream.write_all(std::span(buffer).first(n));
@@ -20,7 +30,8 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
 ./build/echo_server        # 127.0.0.1:9000
-./build/http_server        # http://127.0.0.1:8080
+./build/http_server        # http://127.0.0.1:8080 (http::run 한 줄 진입점)
+./build/http_run_async     # http://0.0.0.0:8082 (코루틴 핸들러)
 ./build/http_router        # http://127.0.0.1:8081 (라우팅, 제한, Ctrl-C 종료)
 ./build/tcp_line_server    # 127.0.0.1:9001 (마감 시각, 줄 단위)
 ./build/https_server cert.pem key.pem   # https://127.0.0.1:8443 (-DITDA_TLS=ON 필요)
@@ -33,6 +44,8 @@ ctest --test-dir build --output-on-failure
 - [x] `Task` 코루틴, epoll 이벤트 루프, TCP 서버
 - [x] HTTP/1.1 서버 (keep-alive, pipelining, chunked 요청)
 - [x] 벤치마크 ([방법과 결과](docs/benchmarks/README.md))
+- [x] 한 줄 진입점 `http::run`
+- [x] `http::Router` (경로 매개변수, 405/404)와 `Response::text/html/json/redirect` 헬퍼
 - [x] TLS 서버 (OpenSSL, 선택 모듈 `-DITDA_TLS=ON`)
 - [ ] TLS 확장: SNI, ALPN, 클라이언트 인증서, kTLS
 - [ ] HTTP/2, io_uring

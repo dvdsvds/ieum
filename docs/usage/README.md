@@ -13,24 +13,16 @@ itda를 가져다 쓰는 사람을 위한 문서입니다. 라이브러리 내�
 
 ## 30초 시작
 
-HTTP 서버 전체입니다 ([examples/http_server.cpp](../../examples/http_server.cpp)).
+HTTP 서버 전체입니다 ([examples/http_server.cpp](../../examples/http_server.cpp)). 루프, 리스너, Ctrl-C 처리는 `http::run`이 해 줍니다.
 
 ```cpp
 #include "itda/http.hpp"
-#include <cstdio>
-
-itda::Task<itda::http::Response> handle(const itda::http::Request &request) {
-    if (request.target != "/") co_return itda::http::Response{.status = 404, .body = "not found\n"};
-    co_return itda::http::Response{.headers = {{"Content-Type", "text/plain"}}, .body = "hello from itda\n"};
-}
 
 int main() {
-    itda::EventLoop loop;
-    itda::TcpListener listener(loop, "127.0.0.1", 8080);
-    std::printf("http server on http://127.0.0.1:%u\n", unsigned{listener.port()});
-    std::fflush(stdout);
-    loop.spawn(itda::http::serve(loop, listener, handle));
-    loop.run();
+    itda::http::run(8080, [](const itda::http::Request &request) {
+        if (request.target != "/") return itda::http::Response{.status = 404, .body = "not found\n"};
+        return itda::http::Response{.headers = {{"Content-Type", "text/plain"}}, .body = "hello from itda\n"};
+    });
 }
 ```
 
@@ -40,14 +32,17 @@ curl http://127.0.0.1:8080/        # hello from itda
 curl -i http://127.0.0.1:8080/x    # 404
 ```
 
-## 핵심 개념 네 가지
+코루틴(`co_await`)이 필요하거나 루프를 직접 다루고 싶으면 [HTTP 서버](04-http-server.md)의 낮은 수준 API(`http::serve`)를 쓰세요.
+
+## 핵심 개념
 
 | 개념 | 설명 |
 |---|---|
 | `Task<T>` | `co_await`로 이어 쓰는 코루틴. 만들기만 해서는 실행되지 않습니다 |
 | `EventLoop` | 한 스레드에서 모든 연결을 돌리는 반복문. `spawn`으로 작업을 넣고 `run`으로 돌립니다 |
 | `TcpListener`, `TcpStream` | 연결을 받는 소켓과 연결된 소켓 |
-| `http::serve` | 연결을 받아 요청마다 내 함수(핸들러)를 부르는 `Task` |
+| `http::run` | 서버를 한 번에 띄우는 함수. 루프, 리스너, Ctrl-C 종료까지 처리 |
+| `http::serve` | `run`이 안에서 쓰는 낮은 수준 `Task`. 루프와 리스너를 직접 다룰 때 씀 |
 
 ## 지금 할 수 있는 것과 없는 것
 

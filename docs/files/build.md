@@ -11,7 +11,7 @@
 | `target_include_directories(itda PUBLIC include)` | 링크하는 쪽에서 `#include "itda/..."`가 보임 |
 | `target_compile_features(itda PUBLIC cxx_std_20)` | 링크하는 쪽도 C++20으로 컴파일 |
 | `-Wall -Wextra -Wpedantic` | 라이브러리 자체(`PRIVATE`)만. 경고가 없는 상태를 유지 |
-| `PROJECT_IS_TOP_LEVEL` 안 | 예제 4개(`echo_server`, `http_server`, `http_router`, `tcp_line_server`)와 테스트 2개. 다른 프로젝트가 `add_subdirectory`로 가져올 때는 만들지 않음 |
+| `PROJECT_IS_TOP_LEVEL` 안 | 예제 5개(`echo_server`, `http_server`, `http_run_async`, `http_router`, `tcp_line_server`)와 테스트 2개. 다른 프로젝트가 `add_subdirectory`로 가져올 때는 만들지 않음 |
 | 테스트 | `itda_tests`, `itda_http_tests`. 제한 시간 60초. 스레드를 쓰므로 `Threads::Threads` 링크 (라이브러리 자체는 필요 없음) |
 
 설치 규칙(`install`)과 `find_package` 설정 파일은 아직 없습니다. 사용자는 `add_subdirectory`나 소스 복사로 가져갑니다 ([usage/01](../usage/01-install.md)).

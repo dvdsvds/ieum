@@ -2,9 +2,51 @@
 
 헤더는 `#include "itda/http.hpp"`이고 `itda::http` 이름공간을 씁니다.
 
-## 기본 구조
+## 가장 쉬운 방법: `http::run`
 
-핸들러는 요청을 받아 응답을 돌려주는 코루틴 함수입니다.
+```cpp
+itda::http::run(8080, [](const itda::http::Request &request) {
+    return itda::http::Response{.headers = {{"Content-Type", "text/plain"}}, .body = "hello\n"};
+});
+```
+
+`run`은 이벤트 루프와 리스너를 만들고, SIGINT/SIGTERM(Ctrl-C)을 받으면 서버를 멈춘 뒤 **리턴**합니다. 리턴할 때 시그널 처리는 원래대로 돌려 놓습니다. 서버가 도는 동안 호출한 스레드를 막습니다.
+
+핸들러는 아래 네 모양 중 아무거나 됩니다.
+
+| 모양 | 용도 |
+|---|---|
+| `Response f(const Request &)` | 기다릴 일이 없는 보통 핸들러 |
+| `Task<Response> f(const Request &)` | `co_await`가 필요한 핸들러 |
+| `Response f(EventLoop &, const Request &)` | 루프가 필요하지만 기다리지는 않음 |
+| `Task<Response> f(EventLoop &, const Request &)` | `loop.sleep_for` 등을 `co_await`할 때 |
+
+```cpp
+itda::http::run({.host = "0.0.0.0", .port = 8082, .limits = {.max_connections = 10'000}},
+    [](itda::EventLoop &loop, const itda::http::Request &) -> itda::Task<itda::http::Response> {
+        co_await loop.sleep_for(std::chrono::milliseconds(200));
+        co_return itda::http::Response{.body = "done after 200 ms\n"};
+    });
+```
+
+([examples/http_run_async.cpp](../../examples/http_run_async.cpp))
+
+`Options`:
+
+| 필드 | 기본값 | 설명 |
+|---|---|---|
+| `host` | `"127.0.0.1"` | 이 컴퓨터에서만 접속됩니다. 다른 컴퓨터에서 받으려면 `"0.0.0.0"` (인터넷 노출 주의는 아래 수칙) |
+| `port` | 8080 | `run(port, handler)`는 이 값만 바꾼 단축형 |
+| `timeouts` | 기본 `Timeouts` | 아래 Timeouts 절 |
+| `limits` | 기본 `Limits` | 아래 Limits 절 |
+
+- 핸들러는 `run`이 보관합니다. 코루틴 람다는 **캡처가 없을 때만** 쓰세요 (아래 "람다로 상태나 루프를 넘길 때" 참고). 상태가 필요하면 전역이나 `static` 객체를 쓰거나 일반 코루틴 함수를 부르는 얇은 람다를 쓰세요.
+- `run`은 한 번에 하나만 쓸 수 있습니다 (시그널 처리가 프로세스 전체에 걸리기 때문). 포트를 열지 못하면 `std::system_error`를 던집니다.
+- 시작 메시지는 출력하지 않습니다. 필요하면 `run` 전에 직접 출력하세요.
+
+## 낮은 수준: `http::serve`
+
+루프를 직접 다루거나 같은 루프에 다른 작업(TCP 서버 등)을 함께 돌릴 때 씁니다. 핸들러는 요청을 받아 응답을 돌려주는 코루틴 함수입니다.
 
 ```cpp
 itda::Task<itda::http::Response> handle(const itda::http::Request &request) {
@@ -17,7 +59,7 @@ loop.spawn(itda::http::serve(loop, listener, handle));
 loop.run();
 ```
 
-`Handler`는 `std::function<Task<Response>(const Request &)>`이므로 일반 함수, 람다, 함수 객체를 모두 쓸 수 있습니다. 서버는 연결마다 요청을 읽어 해석하고, 핸들러를 부르고, 돌려받은 응답을 보냅니다. 한 연결에서 요청 여러 개가 올 수 있고(keep-alive), 응답은 요청 순서대로 나갑니다.
+`Handler`는 `std::function<Task<Response>(const Request &)>`이므로 일반 함수, 람다, 함수 객체를 모두 쓸 수 있습니다. 서버는 연결마다 요청을 읽어 해석하고, 핸들러를 부르고, 돌려받은 응답을 보냅니다. 한 연결에서 요청 여러 개가 올 수 있고(keep-alive), 응답은 요청 순서대로 나갑니다. 이 절의 나머지(요청, 응답, 제한)는 `run`과 `serve`에 똑같이 적용됩니다.
 
 ## Request: 받은 요청
 
@@ -61,50 +103,69 @@ co_return Response{.status = 201, .headers = {{"Location", "/items/7"}}, .body =
 
 알려진 사유구: 200, 201, 204, 301, 302, 304, 400, 401, 403, 404, 405, 413, 431, 500, 501, 503, 505. 그 밖의 코드는 사유구가 `Unknown`으로 나갑니다(상태 코드는 정상).
 
-## 라우팅
+## 응답 만들기: 헬퍼
 
-라우터는 없습니다. 핸들러 안에서 `if`로 나누면 됩니다. 아래는 경로, 메서드, 쿼리 무시, 본문 되돌리기, 대기, Ctrl-C 종료를 보여 주는 예제입니다 ([examples/http_router.cpp](../../examples/http_router.cpp)).
+```cpp
+Response::text("hello\n");              // 200, text/plain; charset=utf-8
+Response::html("<h1>hi</h1>", 201);     // 상태 코드는 두 번째 인자
+Response::json(R"({"ok":true})");       // application/json. 본문은 그대로 보냅니다 (직렬화는 하지 않음)
+Response::redirect("/login");           // 302 + Location (두 번째 인자로 301 등)
+```
+
+모두 `Response`를 돌려주는 정적 함수이고, 필드를 직접 채우는 `Response{...}` 방식도 그대로 됩니다.
+
+## 라우팅: `http::Router`
+
+```cpp
+http::Router router;
+router.get("/", [](const Request &) { return Response::text("home\n"); })
+    .get("/users/:id", [](const Request &r) { return Response::text("user " + std::string(*r.param("id")) + "\n"); })
+    .post("/echo", [](const Request &r) { return Response{.body = r.body}; });
+http::run(8081, router);
+```
+
+| 규칙 | 설명 |
+|---|---|
+| 등록 | `get`, `post`, `put`, `patch`, `del`. 핸들러 모양은 `run`과 같고(`f(request)`, `f(loop, request)`, `Response` 또는 `Task<Response>`), 체인으로 이어 씁니다 |
+| 패턴 | 정확한 경로, 또는 `:name` 구간이 들어간 경로(`/users/:id`). `:name`은 비어 있지 않은 한 구간에만 맞고 `request.param("name")`으로 읽습니다 |
+| 쿼리 | 경로 비교에서 제외됩니다. `request.path()`는 쿼리를 뺀 경로입니다. 쿼리 문자열 해석은 없습니다 |
+| 디코딩 | 경로 매개변수는 퍼센트 디코딩을 하지 않은 원문입니다 |
+| 순서 | 먼저 등록한 경로가 먼저 맞습니다 (`/users/me`를 `/users/:id`보다 먼저 등록) |
+| 405 | 경로는 맞지만 메서드가 없으면 `405`와 `Allow: GET, POST`처럼 가능한 메서드 목록 |
+| 404 | 맞는 경로가 없으면 `404` |
+| HEAD | `GET` 경로로 처리됩니다 (서버가 본문만 뺌) |
+| 끝 슬래시 | `/a`와 `/a/`는 다른 경로입니다. `/users/`는 `:id`에 맞지 않아 404입니다 |
+| 와일드카드 | 없습니다 |
+
+`Router`는 복사해서 `run`에 넘기므로, `run`을 부른 뒤에 경로를 더 등록해도 반영되지 않습니다. 낮은 수준 `serve`에는 `[&loop](const Request &r) { return router(loop, r); }`로 연결합니다. `router`가 서버보다 오래 살아야 합니다.
+
+아래는 경로 매개변수, 본문 되돌리기, 대기, 제한 설정을 보여 주는 예제입니다 ([examples/http_router.cpp](../../examples/http_router.cpp)).
 
 ```cpp
 #include "itda/http.hpp"
-#include <csignal>
-#include <cstdio>
+#include <chrono>
 
 using namespace itda;
 using http::Request, http::Response;
 
-EventLoop *g_loop = nullptr; // stop() is safe to call from a signal handler
-
-Task<Response> route(EventLoop &loop, const Request &request) {
-    const std::string_view path = std::string_view(request.target).substr(0, request.target.find('?'));
-    if (path == "/") co_return Response{.headers = {{"Content-Type", "text/plain"}}, .body = "itda router example\n"};
-    if (path == "/echo") {
-        if (request.method != "POST") co_return Response{.status = 405, .headers = {{"Allow", "POST"}}};
-        const auto type = request.header("content-type").value_or("application/octet-stream"); // a string_view: copy it into a std::string
-        co_return Response{.headers = {{"Content-Type", std::string(type)}}, .body = request.body};
-    }
-    if (path == "/slow") { co_await loop.sleep_for(std::chrono::milliseconds(200)); co_return Response{.body = "done after 200 ms\n"}; }
-    if (path == "/headers") {
-        std::string out;
-        for (const auto &h : request.headers) out += h.name + ": " + h.value + "\n";
-        co_return Response{.headers = {{"Content-Type", "text/plain"}}, .body = out};
-    }
-    co_return Response{.status = 404, .body = "not found\n"};
-}
-
 int main() {
-    EventLoop loop;
-    g_loop = &loop;
-    std::signal(SIGINT, [](int) { g_loop->stop(); });
-    std::signal(SIGTERM, [](int) { g_loop->stop(); });
-    TcpListener listener(loop, "127.0.0.1", 8081);
-    const http::Timeouts timeouts{.idle = std::chrono::seconds(30), .header = std::chrono::seconds(5)};
-    const http::Limits limits{.max_connections = 10'000};
-    std::printf("router example on http://127.0.0.1:%u (Ctrl-C to stop)\n", unsigned{listener.port()});
-    std::fflush(stdout);
-    loop.spawn(http::serve(loop, listener, [&loop](const Request &request) { return route(loop, request); }, timeouts, limits));
-    loop.run();
-    std::printf("stopped\n");
+    http::Router router;
+    router.get("/", [](const Request &) { return Response::text("itda router example\n"); })
+        .post("/echo", [](const Request &request) {
+            const auto type = request.header("content-type").value_or("application/octet-stream"); // a string_view: copy it into a std::string
+            return Response{.headers = {{"Content-Type", std::string(type)}}, .body = request.body};
+        })
+        .get("/hello/:name", [](const Request &request) { return Response::text("hello, " + std::string(*request.param("name")) + "\n"); })
+        .get("/slow", [](EventLoop &loop, const Request &) -> Task<Response> {
+            co_await loop.sleep_for(std::chrono::milliseconds(200));
+            co_return Response::text("done after 200 ms\n");
+        })
+        .get("/headers", [](const Request &request) {
+            std::string out;
+            for (const auto &h : request.headers) out += h.name + ": " + h.value + "\n";
+            return Response::text(out);
+        });
+    http::run({.port = 8081, .timeouts = {.idle = std::chrono::seconds(30), .header = std::chrono::seconds(5)}, .limits = {.max_connections = 10'000}}, router);
 }
 ```
 
@@ -113,20 +174,17 @@ int main() {
 | 요청 | 결과 |
 |---|---|
 | `GET /` | 200, `itda router example` |
-| `GET /echo` | 405, `Allow: POST` |
+| `GET /hello/amy?x=1` | 200, `hello, amy` |
+| `DELETE /` | 405, `Allow: GET` |
 | `POST /echo` (JSON) | 보낸 본문과 `Content-Type`을 그대로 돌려줌 |
 | `POST /echo` (`Transfer-Encoding: chunked`) | 이어 붙인 본문을 돌려줌 |
-| `POST /echo?x=1` | 쿼리가 있어도 `/echo`로 처리 |
 | `GET /slow` | 0.2초 뒤 응답. 그동안 다른 요청은 계속 처리됨 |
-| `GET /nope?x=1` | 404 |
+| `GET /nope` | 404 |
+| `HEAD /` | 200, 본문 없음 |
 
 ### 람다로 상태나 루프를 넘길 때
 
-```cpp
-loop.spawn(http::serve(loop, listener, [&loop](const Request &request) { return route(loop, request); }));
-```
-
-`serve`가 핸들러를 보관하므로 람다는 서버가 도는 동안 살아 있습니다. 그래도 **코루틴 자체를 람다로 쓰는 것**(`[&](auto &r) -> Task<Response> { co_await ...; }`)은 피하세요. 캡처는 코루틴 프레임이 아니라 람다 객체에 있어서 위험합니다. 위처럼 일반 코루틴 함수를 부르는 얇은 람다가 안전합니다.
+`run`과 `Router`는 핸들러를 서버가 도는 동안 보관하므로 일반 람다는 안전합니다. 다만 **코루틴 자체를 람다로 쓸 때**(`[&](...) -> Task<Response> { co_await ...; }`)는 캡처가 있으면 피하세요. 캡처는 코루틴 프레임이 아니라 람다 객체에 있어서 위험합니다. 캡처가 없는 코루틴 람다나, 일반 코루틴 함수를 부르는 얇은 람다가 안전합니다.
 
 ## 본문 읽기
 
@@ -177,6 +235,8 @@ const http::Timeouts timeouts{.idle = std::chrono::seconds(30), .header = std::c
 loop.spawn(http::serve(loop, listener, handle, timeouts));
 ```
 
+`run`에서는 `Options`에 넣습니다: `http::run({.port = 8080, .timeouts = timeouts}, handle)`.
+
 지정하지 않은 항목은 기본값입니다. **핸들러 실행 시간에는 적용되지 않습니다.**
 
 ## Limits: 연결 수와 fd 고갈
@@ -190,6 +250,8 @@ loop.spawn(http::serve(loop, listener, handle, timeouts));
 const http::Limits limits{.max_connections = 10'000};
 loop.spawn(http::serve(loop, listener, handle, http::Timeouts{}, limits));
 ```
+
+`run`에서는 `http::run({.limits = limits}, handle)`입니다.
 
 - 동시 연결이 `max_connections`에 도달하면 새 연결에는 `503 Service Unavailable`과 `Retry-After: 1`을 보내고 닫습니다. 기존 연결이 닫혀 자리가 나면 다시 받습니다.
 - `accept`가 fd 고갈(`EMFILE`, `ENFILE`)이나 메모리 부족으로 실패해도 서버는 죽지 않습니다. 쉬었다가 다시 시도하고, 쉬는 동안에는 fd가 필요 없는 `sleep_for`를 씁니다.

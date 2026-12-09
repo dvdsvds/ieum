@@ -87,7 +87,7 @@ std::chrono::milliseconds                     // 기간 타입
 | `std::optional<T>` | 값이 있거나 없음 | `Request::header()` |
 | `std::function<R(A)>` | 호출 가능한 것을 담는 타입 | `Handler` |
 | `std::shared_ptr<T>` | 참조 횟수로 공유, 마지막이 사라지면 해제 | `serve`의 `Shared` (모든 연결이 공유) |
-| 람다 `[&loop](auto &r) { ... }` | 이름 없는 함수 객체. `[]` 안이 캡처 | `http_router.cpp`의 핸들러 |
+| 람다 `[](const Request &r) { ... }` | 이름 없는 함수 객체. `[]` 안이 캡처 | `http_router.cpp`의 핸들러 |
 | `enum class` | 이름이 섞이지 않는 열거형 | `Event::read`, `Status::done` |
 | `constexpr`, `inline constexpr` | 컴파일 시점 상수 | `max_head_size` |
 | `noexcept` | 예외를 던지지 않겠다는 약속 | `release`, `consume` |

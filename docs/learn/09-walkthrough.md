@@ -1,14 +1,14 @@
 # 9. 요청 하나의 전체 흐름
 
-`examples/http_server.cpp`를 실행하고 `curl http://127.0.0.1:8080/`을 보낼 때, 코드가 어떤 순서로 실행되는지 따라갑니다. 소스 파일을 옆에 열어 두고 읽으세요.
+`examples/http_server.cpp`(`http::run` 한 번)를 실행하고 `curl http://127.0.0.1:8080/`을 보낼 때, 코드가 어떤 순서로 실행되는지 따라갑니다. 소스 파일을 옆에 열어 두고 읽으세요.
 
 ## 9.1 서버 시작
 
-1. `main`이 `EventLoop`와 `TcpListener`를 만듭니다. 리스너는 `socket → setsockopt → bind → listen`까지 하고 `getsockname`으로 포트를 읽습니다.
-2. `loop.spawn(http::serve(loop, listener, handle))`: `serve` 코루틴을 `Detached`로 감싸 `roots_`에 등록하고 **즉시 실행**합니다.
+1. `http::run`(`run_impl`)이 `EventLoop`와 `TcpListener`를 만들고 SIGINT/SIGTERM 처리를 겁니다. 리스너는 `socket → setsockopt → bind → listen`까지 하고 `getsockname`으로 포트를 읽습니다.
+2. `loop.spawn(http::serve(loop, listener, ...))`: `serve` 코루틴을 `Detached`로 감싸 `roots_`에 등록하고 **즉시 실행**합니다.
 3. `serve`가 `Shared`(핸들러, 타임아웃, 연결 수 카운터)를 만들고 `listener.accept()`를 `co_await`합니다.
 4. `accept4`가 `EAGAIN`을 돌려주면 `co_await loop.readable(listener_fd)`로 이어지고, `await_ready`가 거짓이라 `watch`가 fd를 **처음** epoll에 등록(`EPOLLET`)하고 코루틴이 멈춥니다.
-5. `spawn`이 돌아오고 `main`이 `loop.run()`에 들어가 `epoll_wait`에서 기다립니다.
+5. `spawn`이 돌아오고 `run_impl`이 `loop.run()`에 들어가 `epoll_wait`에서 기다립니다.
 
 ## 9.2 연결이 도착
 
@@ -58,7 +58,7 @@ Detached → session → exchange → fill → read_some → IoAwaiter
 
 ## 직접 해보기
 
-1. `/time` 경로를 `http_router.cpp`에 추가해 현재 시각을 돌려줍니다. 다시 빌드하고 `curl`로 확인하세요.
+1. `/time` 경로(`router.get("/time", ...)`)를 `http_router.cpp`에 추가해 현재 시각을 돌려줍니다. 다시 빌드하고 `curl`로 확인하세요.
 2. `idle` 타임아웃을 1초로 줄이고 `nc 127.0.0.1 8081`로 접속해 아무것도 보내지 않아 1초 뒤 연결이 닫히는 것을 확인합니다.
 3. `strace -f ./build/http_server`로 시스템 호출 순서를 관찰합니다 (`strace` 설치 필요). 9장의 단계와 맞춰 보세요. `epoll_ctl(ADD)`가 연결마다 한 번만 나오고(닫을 때 `DEL`), 읽을 때마다 반복되지 않는 것을 확인합니다.
 4. `Content-Length: 5`를 보내고 본문 3바이트만 보낸 채 가만히 둡니다. 30초(`body` 마감) 뒤 연결이 닫히나요?

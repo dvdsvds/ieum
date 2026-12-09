@@ -71,7 +71,7 @@ int main() {
 }
 ```
 
-전체 예제는 [examples/http_router.cpp](../../examples/http_router.cpp)입니다. 실행 중 `Ctrl-C`(SIGINT)를 보내면 `stopped`를 출력하고 종료 코드 0으로 끝나는 것을 확인했습니다.
+HTTP 서버라면 `http::run`이 이 시그널 처리를 대신 해 줍니다([4장](04-http-server.md)). `http_router` 예제를 실행하고 `Ctrl-C`(SIGINT)나 SIGTERM을 보내면 종료 코드 0으로 끝나는 것을 확인했습니다.
 
 `run()`이 반환한 뒤에는 `EventLoop`의 소멸자가 남은 연결을 모두 닫습니다. 진행 중이던 요청의 응답은 보내지 않습니다.
 

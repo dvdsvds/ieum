@@ -45,11 +45,15 @@
 | `max_head_size` | 8 KiB. 요청 줄과 헤더의 최대 크기 |
 | `max_body_size` | 1 MiB. 요청 본문의 최대 크기 |
 | `Header { std::string name, value; }` | 헤더 한 줄 |
-| `Request` | `method`, `target`, `body`, `minor_version`, `headers`, `header(name)` |
-| `Response` | `status`(기본 200), `headers`, `body` |
+| `Request` | `method`, `target`, `body`, `minor_version`, `headers`, `params`, `header(name)`, `param(name)`, `path()` |
+| `Response` | `status`(기본 200), `headers`, `body`. 정적 헬퍼 `text(body, status=200)`, `html(body, status=200)`, `json(body, status=200)`, `redirect(location, status=302)` |
+| `Router` | `get`, `post`, `put`, `patch`, `del`(`pattern`, 핸들러)로 경로를 등록(체인 가능). 객체 자체를 `run`에 넘기거나 `router(loop, request)`로 호출. 패턴이 `/`로 시작하지 않으면 `std::invalid_argument` |
 | `Handler` | `std::function<Task<Response>(const Request &)>` |
 | `Timeouts` | `idle` 60초, `header` 10초, `body` 30초, `write` 30초 (모두 `std::chrono::milliseconds`) |
 | `Limits` | `max_connections`(0 = 자동), `accept_backoff`(50ms) |
+| `Options` | `host`("127.0.0.1"), `port`(8080), `timeouts`, `limits` |
+| `LoopHandler` | `std::function<Task<Response>(EventLoop &, const Request &)>`. 보통 직접 쓰지 않고 `run`이 변환해 줌 |
+| `void run(const Options&, F handler)`, `void run(std::uint16_t port, F handler)` | 루프와 리스너를 만들어 서버를 띄우고 SIGINT/SIGTERM에서 멈춰 리턴. `F`는 `Response`나 `Task<Response>`를 돌려주는 `f(request)` 또는 `f(loop, request)` |
 | `Task<> serve(EventLoop&, TcpListener&, Handler, Timeouts = {}, Limits = {})` | 연결을 받아 요청마다 핸들러를 호출. `spawn`해서 쓰며 루프가 멈출 때까지 돎 |
 | `Head parse_head(std::string_view)` | 요청 줄과 헤더 해석. `Head`는 `error`, `request`, `content_length`, `chunked`, `keep_alive` |
 | `ChunkedDecoder` | chunked 본문 증분 해석기. `feed(buffer, body)`는 `Status::need_more`, `done`, `error`를 돌려주고 `error()`는 응답할 상태 코드 |

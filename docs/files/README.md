@@ -11,8 +11,9 @@
 | `include/itda/tls.hpp`, `src/tls.cpp` | [tls.md](tls.md) | OpenSSL 기반 TLS 서버 (선택 모듈) |
 | `examples/echo_server.cpp` | [echo_server.md](echo_server.md) | TCP echo 서버 |
 | `examples/tcp_line_server.cpp` | [tcp_line_server.md](tcp_line_server.md) | 마감 시각이 있는 줄 단위 서버 |
-| `examples/http_server.cpp` | [http_server.md](http_server.md) | 가장 작은 HTTP 서버 |
-| `examples/http_router.cpp` | [http_router.md](http_router.md) | 라우팅, 제한, Ctrl-C 종료가 있는 HTTP 서버 |
+| `examples/http_server.cpp` | [http_server.md](http_server.md) | `http::run`으로 만든 가장 작은 HTTP 서버 |
+| `examples/http_run_async.cpp` | [http_run_async.md](http_run_async.md) | `run`에 코루틴 핸들러를 넘기는 예제 |
+| `examples/http_router.cpp` | [http_router.md](http_router.md) | `Router`, 경로 매개변수, 제한 설정이 있는 HTTP 서버 |
 | `tests/test_main.cpp` | [tests.md](tests.md) | Task, 이벤트 루프, TCP 테스트 |
 | `tests/test_http.cpp` | [test_http.md](test_http.md) | HTTP 테스트 |
 | `tests/test_tls.cpp` | [tls.md](tls.md) | TLS 테스트 (tls.md 끝에 정리) |

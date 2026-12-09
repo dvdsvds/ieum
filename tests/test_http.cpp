@@ -19,6 +19,8 @@
 
 using namespace itda;
 
+#define CHECK_THROWS(expr) do { bool threw = false; try { expr; } catch (const std::exception &) { threw = true; } CHECK(threw); } while (0)
+
 int error_of(const std::string &fields, const std::string &line = "GET / HTTP/1.1") { return http::parse_head(line + "\r\n" + fields + "\r\n").error; }
 
 void test_parser() {
@@ -371,8 +373,53 @@ void test_server() {
     client.join();
 }
 
+http::Request make_request(std::string method, std::string target) { return http::Request{.method = std::move(method), .target = std::move(target)}; }
+
+void test_response_helpers() {
+    const auto t = http::Response::text("hi", 201);
+    CHECK(t.status == 201 && t.body == "hi" && t.headers.size() == 1 && t.headers[0].value == "text/plain; charset=utf-8");
+    CHECK(http::Response::json("{}").headers[0].value == "application/json");
+    CHECK(http::Response::html("<p>").headers[0].value.starts_with("text/html"));
+    const auto r = http::Response::redirect("/x");
+    CHECK(r.status == 302 && r.headers[0].name == "Location" && r.headers[0].value == "/x" && r.body.empty());
+    CHECK(make_request("GET", "/a/b?x=1").path() == "/a/b");
+}
+
+void test_router() {
+    http::Router router;
+    router.get("/", [](const http::Request &) { return http::Response::text("root"); })
+        .get("/users/:id", [](const http::Request &r) { return http::Response::text("user " + std::string(*r.param("id"))); })
+        .post("/users/:id", [](const http::Request &) { return http::Response::text("posted"); })
+        .get("/slow", [](EventLoop &loop, const http::Request &) -> Task<http::Response> {
+            co_await loop.sleep_for(std::chrono::milliseconds(5));
+            co_return http::Response::text("slow");
+        })
+        .get("/a/:x/b/:y", [](const http::Request &r) { return http::Response::text(std::string(*r.param("x")) + "," + std::string(*r.param("y"))); });
+    CHECK_THROWS(router.get("nope", [](const http::Request &) { return http::Response{}; }));
+    EventLoop loop;
+    loop.spawn([](EventLoop &loop, const http::Router &router) -> Task<> {
+        auto call = [&](const char *method, const char *target) -> Task<http::Response> { co_return co_await router(loop, make_request(method, target)); };
+        CHECK((co_await call("GET", "/")).body == "root");
+        CHECK((co_await call("GET", "/?q=1")).body == "root");
+        CHECK((co_await call("GET", "/users/42?x=1")).body == "user 42");
+        CHECK((co_await call("HEAD", "/users/42")).body == "user 42");
+        CHECK((co_await call("POST", "/users/7")).body == "posted");
+        CHECK((co_await call("GET", "/a/1/b/2")).body == "1,2");
+        CHECK((co_await call("GET", "/slow")).body == "slow");
+        const auto wrong = co_await call("DELETE", "/users/1");
+        CHECK(wrong.status == 405 && wrong.headers[0].name == "Allow" && wrong.headers[0].value == "GET, POST");
+        CHECK((co_await call("GET", "/users/")).status == 404);
+        CHECK((co_await call("GET", "/users/1/2")).status == 404);
+        CHECK((co_await call("GET", "/nope")).status == 404);
+        loop.stop();
+    }(loop, router));
+    loop.run();
+}
+
 int main() {
     test_parser();
+    test_response_helpers();
+    test_router();
     test_parser_mutations();
     test_chunked_decoder();
     test_chunked_decoder_mutations();
