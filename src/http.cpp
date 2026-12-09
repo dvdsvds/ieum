@@ -98,12 +98,21 @@ Task<> exchange(TcpStream &stream, const Handler &handler, Timeouts limits) {
         if (head.error) { co_await send(stream, serialize({.status = head.error}, false, false), limits.write); co_return; }
         buffer.erase(0, end + 4);
         const auto expect = head.request.header("expect");
-        if (head.request.minor_version == 1 && expect && iequals(*expect, "100-continue") && buffer.size() < head.content_length) co_await send(stream, "HTTP/1.1 100 Continue\r\n\r\n", limits.write);
+        const bool body_pending = head.chunked ? buffer.empty() : buffer.size() < head.content_length;
+        if (head.request.minor_version == 1 && expect && iequals(*expect, "100-continue") && body_pending) co_await send(stream, "HTTP/1.1 100 Continue\r\n\r\n", limits.write);
         const auto body_deadline = Clock::now() + limits.body;
-        while (buffer.size() < head.content_length)
-            if (!co_await fill(stream, buffer, body_deadline)) co_return;
-        head.request.body = buffer.substr(0, head.content_length);
-        buffer.erase(0, head.content_length);
+        if (head.chunked) {
+            ChunkedDecoder decoder;
+            ChunkedDecoder::Status status;
+            while ((status = decoder.feed(buffer, head.request.body)) == ChunkedDecoder::Status::need_more)
+                if (!co_await fill(stream, buffer, body_deadline)) co_return;
+            if (status == ChunkedDecoder::Status::error) { co_await send(stream, serialize({.status = decoder.error()}, false, false), limits.write); co_return; }
+        } else {
+            while (buffer.size() < head.content_length)
+                if (!co_await fill(stream, buffer, body_deadline)) co_return;
+            head.request.body = buffer.substr(0, head.content_length);
+            buffer.erase(0, head.content_length);
+        }
 
         Response response;
         try { response = co_await handler(head.request); }
@@ -163,7 +172,7 @@ Head parse_head(std::string_view text) {
     head.request.target = target;
     head.request.minor_version = version.back() - '0';
 
-    bool has_length = false, close = false, keep = false;
+    bool has_length = false, has_encoding = false, close = false, keep = false;
     int hosts = 0;
     while (!text.empty()) {
         const auto field = next_line();
@@ -171,7 +180,12 @@ Head parse_head(std::string_view text) {
         if (colon == std::string_view::npos) return failed(400);
         const auto name = field.substr(0, colon), value = trim(field.substr(colon + 1));
         if (!is_token(name) || !is_value(value)) return failed(400);
-        if (iequals(name, "transfer-encoding")) return failed(501);
+        if (iequals(name, "transfer-encoding")) {
+            if (has_encoding) return failed(400);
+            has_encoding = true;
+            if (!iequals(value, "chunked")) return failed(501); // only the chunked coding is understood
+            head.chunked = true;
+        }
         if (iequals(name, "content-length")) {
             const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), head.content_length);
             if (has_length || value.empty() || ptr != value.data() + value.size()) return failed(400);
@@ -183,8 +197,64 @@ Head parse_head(std::string_view text) {
         head.request.headers.push_back({std::string(name), std::string(value)});
     }
     if (hosts > 1 || (head.request.minor_version == 1 && hosts == 0)) return failed(400);
+    if (head.chunked && (has_length || head.request.minor_version == 0)) return failed(400); // ambiguous framing
     head.keep_alive = !close && (head.request.minor_version == 1 || keep);
     return head;
+}
+
+ChunkedDecoder::Status ChunkedDecoder::feed(std::string &buffer, std::string &body) {
+    constexpr std::size_t max_size_line = 1024;
+    while (true) {
+        switch (state_) {
+        case State::size: {
+            const auto end = buffer.find("\r\n");
+            if (end == std::string::npos) return buffer.size() > max_size_line ? fail(400) : Status::need_more;
+            if (buffer.find_first_of("\r\n") < end) return fail(400); // a lone CR or LF
+            const std::string_view line = std::string_view(buffer).substr(0, end);
+            const auto semicolon = line.find(';');
+            const auto digits = trim(line.substr(0, semicolon));
+            const auto hex = [](char ch) { return (ch >= '0' && ch <= '9') || (lower(ch) >= 'a' && lower(ch) <= 'f'); };
+            if (digits.empty() || !std::ranges::all_of(digits, hex) || (semicolon != std::string_view::npos && !is_value(line.substr(semicolon)))) return fail(400);
+            std::size_t size = 0;
+            if (std::from_chars(digits.data(), digits.data() + digits.size(), size, 16).ec != std::errc{}) return fail(413);
+            buffer.erase(0, end + 2);
+            if (size == 0) { state_ = State::trailer; break; }
+            if (size > max_body_size - total_) return fail(413);
+            total_ += size;
+            remaining_ = size;
+            state_ = State::data;
+            break;
+        }
+        case State::data: {
+            const auto n = std::min(remaining_, buffer.size());
+            body.append(buffer, 0, n);
+            buffer.erase(0, n);
+            remaining_ -= n;
+            if (remaining_ > 0) return Status::need_more;
+            state_ = State::data_end;
+            break;
+        }
+        case State::data_end:
+            if (buffer.size() < 2) return Status::need_more;
+            if (buffer[0] != '\r' || buffer[1] != '\n') return fail(400);
+            buffer.erase(0, 2);
+            state_ = State::size;
+            break;
+        case State::trailer: {
+            const auto end = buffer.find("\r\n");
+            if (end == std::string::npos) return trailer_bytes_ + buffer.size() > max_head_size ? fail(431) : Status::need_more;
+            if (buffer.find_first_of("\r\n") < end) return fail(400);
+            const std::string_view line = std::string_view(buffer).substr(0, end);
+            if (line.empty()) { buffer.erase(0, 2); return Status::done; }
+            const auto colon = line.find(':');
+            if (colon == std::string_view::npos || !is_token(line.substr(0, colon)) || !is_value(line.substr(colon + 1))) return fail(400);
+            trailer_bytes_ += end + 2;
+            if (trailer_bytes_ > max_head_size) return fail(431);
+            buffer.erase(0, end + 2); // trailer fields are validated and dropped
+            break;
+        }
+        }
+    }
 }
 
 Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts, Limits limits) {

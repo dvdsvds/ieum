@@ -14,7 +14,15 @@ hello
 
 ## 본문의 끝을 아는 방법
 
-TCP에는 경계가 없으므로 `Content-Length` 또는 `Transfer-Encoding: chunked`로 알려야 합니다. itda 요청은 `Content-Length`만 지원합니다.
+TCP에는 경계가 없으므로 `Content-Length` 또는 `Transfer-Encoding: chunked`로 알려야 합니다.
+
+`chunked`는 본문을 "크기(16진수)\r\n데이터\r\n" 조각으로 보내고 크기 0으로 끝냅니다. 길이를 미리 모를 때 쓰며, 끝에 트레일러 헤더가 붙을 수 있습니다.
+
+```
+5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n
+```
+
+두 방식이 함께 오면 서버와 프록시가 경계를 다르게 해석할 수 있어(request smuggling) itda는 400으로 거절합니다.
 
 ## 연결 재사용
 
@@ -33,5 +41,6 @@ TCP에는 경계가 없으므로 `Content-Length` 또는 `Transfer-Encoding: chu
 
 1. `session`의 `buffer`가 반복문 밖에 있는 이유는 무엇일까요?
 2. `HEAD` 응답의 `Content-Length`는 왜 0이 아닐까요?
+3. `Content-Length`와 `Transfer-Encoding`이 함께 오면 왜 위험할까요?
 
 참고: [RFC 9110 (의미)](https://www.rfc-editor.org/rfc/rfc9110), [RFC 9112 (HTTP/1.1 문법)](https://www.rfc-editor.org/rfc/rfc9112)

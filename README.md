@@ -26,9 +26,9 @@ ctest --test-dir build --output-on-failure
 ## 로드맵
 
 - [x] `Task` 코루틴, epoll 이벤트 루프, TCP 서버
-- [x] HTTP/1.1 서버 (chunked 요청 제외)
+- [x] HTTP/1.1 서버 (keep-alive, pipelining, chunked 요청)
 - [x] 벤치마크 ([방법과 결과](docs/benchmarks/README.md))
-- [ ] TLS, HTTP/2, io_uring
+- [ ] TLS, HTTP/2, io_uring (TLS 다음)
 - [ ] 백엔드 라이브러리, 백엔드 플랫폼
 
 ## 현재 한계
@@ -37,7 +37,7 @@ ctest --test-dir build --output-on-failure
 - 작업 취소 없음, 핸들러 실행 시간은 제한하지 않음
 - 단일 스레드
 - TLS가 없고 핸들러 실행 시간 제한이 없으므로 인터넷에 직접 노출하지 말 것 (리버스 프록시 뒤에서 사용)
-- HTTP chunked 요청과 스트리밍 응답 미지원
+- 스트리밍 응답 미지원 (응답은 한 번에 메모리에 만들어 보냄)
 - 오류 응답 직후 연결을 닫아, 큰 본문을 보내던 클라이언트는 응답을 못 받을 수 있음
 - 데이터가 계속 준비된 연결은 다른 작업에 실행 기회를 넘기지 않음
 - `accept` 오류(파일 디스크립터 고갈 등)가 나면 해당 accept 작업이 종료됨

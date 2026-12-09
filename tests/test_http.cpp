@@ -38,10 +38,91 @@ void test_parser() {
     CHECK(error_of("Host: x\r\nContent-Length: 1, 1\r\n") == 400);
     CHECK(error_of("Host: x\r\nContent-Length: 99999999999999999999999\r\n") == 413);
     CHECK(error_of("Host: x\r\nContent-Length: 1048577\r\n") == 413);
-    CHECK(error_of("Host: x\r\nTransfer-Encoding: chunked\r\n") == 501);
+    const auto chunked = http::parse_head("POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: Chunked\r\n\r\n");
+    CHECK(chunked.error == 0 && chunked.chunked && chunked.content_length == 0);
+    CHECK(error_of("Host: x\r\nTransfer-Encoding: gzip\r\n") == 501);
+    CHECK(error_of("Host: x\r\nTransfer-Encoding: gzip, chunked\r\n") == 501);
+    CHECK(error_of("Host: x\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n") == 400);
+    CHECK(error_of("Host: x\r\nTransfer-Encoding: chunked\r\nContent-Length: 5\r\n") == 400);
+    CHECK(error_of("Host: x\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n") == 400);
+    CHECK(error_of("", "POST / HTTP/1.0\r\nTransfer-Encoding: chunked") == 400);
     CHECK(error_of("Host: x\r\n", "GET / HTTP/2.0") == 505);
     CHECK(error_of("Host: x\r\n", "GET /a b HTTP/1.1") == 400);
     CHECK(error_of("Host: x\r\n", "GET HTTP/1.1") == 400);
+}
+
+using Status = http::ChunkedDecoder::Status;
+
+std::string encode_chunked(const std::string &body, std::mt19937 &rng, bool extensions, bool trailers) {
+    std::string out;
+    for (std::size_t at = 0; at < body.size();) {
+        const std::size_t n = std::min<std::size_t>(body.size() - at, 1 + rng() % 700);
+        char size[32];
+        std::snprintf(size, sizeof size, rng() % 2 ? "%zx" : "%zX", n);
+        out += size;
+        if (extensions && rng() % 2) out += ";name=value; flag";
+        out += "\r\n" + body.substr(at, n) + "\r\n";
+        at += n;
+    }
+    out += "0\r\n";
+    if (trailers) out += "X-Checksum: abc\r\nX-Other:  v \r\n";
+    return out + "\r\n";
+}
+
+// Decodes data fed in pieces; returns the status after all pieces, and what was decoded and left over.
+Status decode(const std::string &input, std::mt19937 &rng, std::string &body, std::string &rest, int *error = nullptr) {
+    http::ChunkedDecoder decoder;
+    std::string buffer;
+    Status status = Status::need_more;
+    std::size_t at = 0;
+    while (at < input.size() && status == Status::need_more) {
+        const std::size_t n = std::min<std::size_t>(input.size() - at, 1 + rng() % 40);
+        buffer.append(input, at, n);
+        at += n;
+        status = decoder.feed(buffer, body);
+    }
+    if (error) *error = decoder.error();
+    rest = buffer + input.substr(at); // bytes after the end of the body belong to the next request
+    return status;
+}
+
+void test_chunked_decoder() {
+    std::mt19937 rng(7);
+    std::string body, rest;
+    int error = 0;
+    CHECK(decode("5\r\nhello\r\n6;x=1\r\n world\r\n0\r\nT: v\r\n\r\nGET /", rng, body, rest) == Status::done && body == "hello world" && rest == "GET /");
+    for (int i = 0; i < 3000; ++i) {
+        std::string original(rng() % 3000, '\0');
+        for (auto &c : original) c = static_cast<char>(rng());
+        const std::string encoded = encode_chunked(original, rng, rng() % 2, rng() % 2);
+        body.clear();
+        CHECK(decode(encoded + "NEXT", rng, body, rest) == Status::done && body == original && rest == "NEXT");
+    }
+    const std::pair<std::string, int> bad[] = {{"zz\r\n", 400}, {"\r\n", 400}, {"+5\r\nhello\r\n", 400}, {"5\r\nhelloXX", 400}, {"5\nhello\r\n", 400}, {"5\r\nhel\nlo\r\n", 400},
+        {"1\r\na\r\n0\r\nbad header\r\n\r\n", 400}, {"200000\r\n", 413}, {"ffffffffffffffffffff\r\n", 413}, {"5;\x01\r\n", 400},
+        {std::string(2000, '1') + "\r\n", 400}, {"0\r\n" + std::string(9000, 'a') + ": b\r\n", 431}};
+    for (const auto &[input, expected] : bad) {
+        body.clear();
+        CHECK(decode(input, rng, body, rest, &error) == Status::error && error == expected);
+    }
+    body.clear();
+    CHECK(decode("5\r\nhel", rng, body, rest) == Status::need_more && body == "hel"); // incomplete input is not an error
+}
+
+// Corrupted encodings must never crash, hang or exceed the body limit; run under sanitizers.
+void test_chunked_decoder_mutations() {
+    std::mt19937 rng(11);
+    for (int i = 0; i < 20'000; ++i) {
+        std::string original(rng() % 200, 'x');
+        std::string input = encode_chunked(original, rng, true, true);
+        for (int k = 1 + static_cast<int>(rng() % 4); k > 0 && !input.empty(); --k) {
+            const auto at = rng() % input.size();
+            if (rng() % 2) input[at] = static_cast<char>(rng()); else input.erase(at, 1 + rng() % 6);
+        }
+        std::string body, rest;
+        (void)decode(input, rng, body, rest);
+        CHECK(body.size() <= http::max_body_size);
+    }
 }
 
 // Random corruption must never crash the parser; run under sanitizers.
@@ -242,6 +323,30 @@ void test_destroy_loop_with_waiting_sessions() {
     } // the loop is destroyed here with both sessions still waiting
 }
 
+void test_chunked_server() {
+    EventLoop loop;
+    TcpListener listener(loop, "127.0.0.1", 0);
+    loop.spawn(http::serve(loop, listener, handle));
+    std::thread client([&, port = listener.port()] {
+        const std::string head = "POST /c HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n";
+        for (const std::size_t piece : {std::size_t{1}, std::size_t{7}, std::size_t{4096}}) {
+            const auto out = exchange(port, head + "5;x=y\r\nhello\r\n6\r\n world\r\n0\r\nT: v\r\n\r\n", piece);
+            CHECK(out.starts_with("HTTP/1.1 200 OK") && out.ends_with("POST /c hello world"));
+        }
+        const auto pipelined = exchange(port, head + "3\r\nabc\r\n0\r\n\r\nGET /next HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", 5);
+        CHECK(count(pipelined, "HTTP/1.1 200 OK") == 2 && pipelined.find("POST /c abc") != std::string::npos && pipelined.ends_with("GET /next "));
+        const std::pair<std::string, const char *> bad[] = {
+            {head + "zz\r\nabc\r\n", "HTTP/1.1 400"}, {head + "3\r\nabcXX0\r\n\r\n", "HTTP/1.1 400"}, {head + "200000\r\n", "HTTP/1.1 413"},
+            {"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nContent-Length: 3\r\n\r\n3\r\nabc\r\n0\r\n\r\n", "HTTP/1.1 400"},
+            {"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: gzip\r\n\r\n", "HTTP/1.1 501"}};
+        for (const auto &[input, status] : bad) CHECK(exchange(port, input, 100).starts_with(status));
+        CHECK(exchange(port, head + "5\r\nhel", 100).empty()); // truncated body: the connection just closes
+        loop.stop();
+    });
+    loop.run();
+    client.join();
+}
+
 void test_server() {
     EventLoop loop;
     TcpListener listener(loop, "127.0.0.1", 0);
@@ -269,7 +374,10 @@ void test_server() {
 int main() {
     test_parser();
     test_parser_mutations();
+    test_chunked_decoder();
+    test_chunked_decoder_mutations();
     test_server();
+    test_chunked_server();
     test_timeouts();
     test_destroy_loop_with_waiting_sessions();
     test_connection_limit();

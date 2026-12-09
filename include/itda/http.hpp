@@ -32,11 +32,27 @@ struct Head {
     int error = 0; // 0 on success, otherwise the HTTP status to reply with
     Request request;
     std::size_t content_length = 0;
+    bool chunked = false; // body uses Transfer-Encoding: chunked, content_length is unused
     bool keep_alive = true;
 };
 
 // Parses a request line and headers ending in an empty line.
 Head parse_head(std::string_view head);
+
+// Incremental decoder for a chunked request body. Feed it whatever has been read so far.
+class ChunkedDecoder {
+public:
+    enum class Status { need_more, done, error };
+    // Consumes bytes from the front of buffer and appends decoded data to body; bytes after the body stay in buffer.
+    Status feed(std::string &buffer, std::string &body);
+    int error() const noexcept { return error_; } // HTTP status to reply with after Status::error
+
+private:
+    Status fail(int status) noexcept { error_ = status; return Status::error; }
+    enum class State { size, data, data_end, trailer } state_ = State::size;
+    std::size_t remaining_ = 0, total_ = 0, trailer_bytes_ = 0;
+    int error_ = 0;
+};
 
 using Handler = std::function<Task<Response>(const Request &)>;
 
