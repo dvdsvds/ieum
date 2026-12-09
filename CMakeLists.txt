@@ -4,6 +4,10 @@ project(itda VERSION 0.1.0 LANGUAGES CXX)
 option(ITDA_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
 if(ITDA_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # clang's vptr check opens a pipe to probe memory, which fails (and reports a false error) while the fd-exhaustion test holds every fd
+    add_compile_options(-fno-sanitize=vptr)
+  endif()
   add_link_options(-fsanitize=address,undefined)
 endif()
 
