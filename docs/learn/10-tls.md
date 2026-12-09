@@ -190,7 +190,7 @@ TLS를 쓴다고 [6장 점검표](06-security.md#66-서버를-올리기-전-점�
 | 인증서 재적재 | 지금은 재시작 필요 | 새 `SSL_CTX`를 만들어 교체하고, 기존 연결은 옛것을 유지 |
 | 핸드셰이크 속도 제한 | 10.8의 CPU 고갈 | 단위 시간당 핸드셰이크 수 상한 또는 동시 핸드셰이크 수 상한 |
 | `http::run`의 TLS 옵션 | 지금 `Options`에는 TLS 항목이 없음 | `Options`에 인증서 경로를 넣거나 `TlsContext*`를 받기 |
-| 클라이언트 TLS | 클라이언트 `connect` 자체가 아직 없음 | `connect`가 생긴 뒤 `SSL_set_connect_state` 쪽 구현 |
+| 클라이언트 TLS | **구현함** (서버 인증서와 이름 검증, SNI 전송). 남은 것: 세션 재개, 클라이언트 인증서 | `TlsContext(client, ca)`, `TlsStream(tcp, context, name)`, `http::get("https://...")` |
 
 ## 확인 질문
 

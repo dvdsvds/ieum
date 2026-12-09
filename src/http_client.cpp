@@ -1,29 +1,28 @@
 #include "http_internal.hpp"
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <stdexcept>
 
 namespace itda::http {
 
+namespace detail {
+
 namespace {
-
-using detail::iequals;
-
 bool clean(std::string_view s) noexcept { return std::ranges::none_of(s, [](unsigned char c) { return c <= 0x20 || c >= 0x7f; }); }
 bool value_ok(std::string_view s) noexcept { return std::ranges::none_of(s, [](unsigned char c) { return c == '\r' || c == '\n' || c == 0; }); }
 
-struct Url {
-    std::string host, authority, target;
-    std::uint16_t port = 80;
-};
+} // namespace
 
 Url parse_url(const std::string &url) {
-    if (url.starts_with("https://")) throw std::invalid_argument("itda: the client does not support https");
-    if (!url.starts_with("http://")) throw std::invalid_argument("itda: URL must start with http://");
-    std::string rest = url.substr(7);
+    const bool tls = url.starts_with("https://");
+    if (!tls && !url.starts_with("http://")) throw std::invalid_argument("itda: URL must start with http:// or https://");
+    std::string rest = url.substr(tls ? 8 : 7);
     rest.erase(std::min(rest.find('#'), rest.size()));
     const auto slash = rest.find_first_of("/?");
     Url out;
+    out.tls = tls;
+    out.port = tls ? 443 : 80;
     out.authority = rest.substr(0, slash);
     out.target = slash == std::string::npos ? "/" : rest.substr(slash);
     if (out.target.front() == '?') out.target.insert(0, "/");
@@ -73,8 +72,6 @@ Response parse_response_head(std::string_view text) {
     return response;
 }
 
-constexpr std::size_t no_length = static_cast<std::size_t>(-1);
-
 std::size_t content_length(const Response &response) {
     std::optional<std::size_t> found;
     for (const auto &h : response.headers) {
@@ -88,63 +85,44 @@ std::size_t content_length(const Response &response) {
     return found.value_or(no_length);
 }
 
-} // namespace
-
-Task<Response> fetch(std::string method, std::string url, std::string body, ClientOptions options) {
-    const Deadline deadline = Clock::now() + options.timeout;
-    const Url target = parse_url(url);
+void check_request(const std::string &method, const ClientOptions &options) {
     if (method.empty() || !clean(method) || method.find_first_of("()<>@,;:\\\"/[]?={}") != std::string::npos) throw std::invalid_argument("itda: bad method");
     for (const auto &h : options.headers) {
         if (h.name.empty() || !clean(h.name) || h.name.find(':') != std::string::npos || !value_ok(h.value)) throw std::invalid_argument("itda: bad header: " + h.name);
         for (const char *own : {"host", "content-length", "transfer-encoding", "connection"})
             if (iequals(h.name, own)) throw std::invalid_argument("itda: the client sets the " + h.name + " header itself");
     }
+}
 
-    std::string out = method + " " + target.target + " HTTP/1.1\r\nHost: " + target.authority + "\r\nConnection: close\r\n";
+std::string build_request(const std::string &method, const Url &url, const std::string &body, const ClientOptions &options) {
+    std::string out = method + " " + url.target + " HTTP/1.1\r\nHost: " + url.authority + "\r\nConnection: close\r\n";
     for (const auto &h : options.headers) out += h.name + ": " + h.value + "\r\n";
     if (!body.empty() || method == "POST" || method == "PUT" || method == "PATCH") out += "Content-Length: " + std::to_string(body.size()) + "\r\n";
     out += "\r\n" + body;
+    return out;
+}
 
+} // namespace detail
+
+namespace {
+std::atomic<detail::HttpsFetch> g_https{nullptr};
+} // namespace
+
+void detail::set_https_fetch(HttpsFetch fetch) noexcept { g_https = fetch; }
+
+Task<Response> fetch(std::string method, std::string url, std::string body, ClientOptions options) {
+    const Deadline deadline = Clock::now() + options.timeout;
+    const detail::Url target = detail::parse_url(url);
+    detail::check_request(method, options);
+    if (target.tls) {
+        const auto https = g_https.load();
+        if (!https) throw std::invalid_argument("itda: https needs the TLS module: link itda::tls and include itda/tls.hpp");
+        co_return co_await https(std::move(method), std::move(url), std::move(body), std::move(options));
+    }
+    const std::string request = detail::build_request(method, target, body, options);
     TcpStream stream = co_await connect(target.host, target.port, deadline);
-    co_await stream.write_all(std::as_bytes(std::span(out)), deadline);
-
-    std::string buffer;
-    Response response;
-    while (true) { // an interim 1xx response (other than 101) is skipped
-        std::size_t end;
-        while ((end = buffer.find("\r\n\r\n")) == std::string::npos) {
-            if (buffer.size() > max_head_size) malformed("head too large");
-            if (!co_await detail::fill(stream, buffer, deadline)) throw std::runtime_error("itda: connection closed before the response head");
-        }
-        response = parse_response_head(std::string_view(buffer).substr(0, end + 4));
-        buffer.erase(0, end + 4);
-        if (response.status < 200 && response.status != 101) continue;
-        break;
-    }
-
-    const bool no_body = method == "HEAD" || response.status < 200 || response.status == 204 || response.status == 304;
-    if (no_body) co_return response;
-    const std::string encoding = response.header("transfer-encoding");
-    if (!encoding.empty()) {
-        if (!iequals(trim(encoding), "chunked")) throw std::runtime_error("itda: unsupported Transfer-Encoding: " + encoding);
-        ChunkedDecoder decoder;
-        ChunkedDecoder::Status status;
-        while ((status = decoder.feed(buffer, response.body)) == ChunkedDecoder::Status::need_more)
-            if (!co_await detail::fill(stream, buffer, deadline)) malformed("truncated chunked body");
-        if (status == ChunkedDecoder::Status::error) malformed("bad chunked body");
-        co_return response;
-    }
-    const std::size_t length = content_length(response);
-    if (length != no_length) {
-        while (buffer.size() < length)
-            if (!co_await detail::fill(stream, buffer, deadline)) malformed("truncated body");
-        response.body = buffer.substr(0, length);
-    } else { // no length: the body ends when the server closes
-        while (co_await detail::fill(stream, buffer, deadline))
-            if (buffer.size() > max_body_size) throw std::runtime_error("itda: response body is larger than max_body_size");
-        response.body = std::move(buffer);
-    }
-    co_return response;
+    co_await stream.write_all(std::as_bytes(std::span(request)), deadline);
+    co_return co_await detail::read_response(stream, method == "HEAD", deadline);
 }
 
 } // namespace itda::http

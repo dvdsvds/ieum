@@ -37,12 +37,40 @@ itda::http::run({.host = "0.0.0.0", .port = 8082, .limits = {.max_connections = 
 |---|---|---|
 | `host` | `"127.0.0.1"` | 이 컴퓨터에서만 접속됩니다. 다른 컴퓨터에서 받으려면 `"0.0.0.0"` (인터넷 노출 주의는 아래 수칙) |
 | `port` | 8080 | `run(port, handler)`는 이 값만 바꾼 단축형 |
+| `threads` | 1 | 1보다 크면 스레드마다 이벤트 루프를 하나씩 돌립니다 ([여러 스레드로](#여러-스레드로-threads)) |
 | `timeouts` | 기본 `Timeouts` | 아래 Timeouts 절 |
 | `limits` | 기본 `Limits` | 아래 Limits 절 |
 
 - 핸들러는 `run`이 보관합니다. 코루틴 람다는 **캡처가 없을 때만** 쓰세요 (아래 "람다로 상태나 루프를 넘길 때" 참고). 상태가 필요하면 전역이나 `static` 객체를 쓰거나 일반 코루틴 함수를 부르는 얇은 람다를 쓰세요.
 - `run`은 한 번에 하나만 쓸 수 있습니다 (시그널 처리가 프로세스 전체에 걸리기 때문). 포트를 열지 못하면 `std::system_error`를 던집니다.
 - 시작 메시지는 출력하지 않습니다. 필요하면 `run` 전에 직접 출력하세요.
+
+## 여러 스레드로: `threads`
+
+```cpp
+itda::http::run({.port = 8080, .threads = 4}, router);   // CPU 코어 수만큼 두는 것이 보통입니다
+```
+
+| 동작 | 설명 |
+|---|---|
+| 구조 | 스레드마다 **자기 이벤트 루프와 리스너**를 가집니다. 모든 리스너가 같은 포트를 `SO_REUSEPORT`로 열어서 커널이 새 연결을 나눠 줍니다. 연결 하나는 끝까지 한 스레드에서 처리됩니다 |
+| 핸들러 | **스레드마다 복사본**을 씁니다 (`Router`도 복사). 람다가 값으로 캡처한 상태는 스레드마다 따로 있습니다 |
+| 공유 상태 | 핸들러들이 같은 데이터(전역 변수, `shared_ptr`, 참조 캡처)를 만지면 **직접 보호해야 합니다** (`std::atomic`, `std::mutex`). itda가 대신 잠그지 않습니다 |
+| `max_connections` | 전체 값을 스레드 수로 나눠(올림) 스레드마다 적용합니다. 0이면 자동 기본값을 나눕니다 |
+| 종료 | Ctrl-C(SIGINT)나 SIGTERM이면 모든 루프를 멈추고 스레드를 합친 뒤 `run`이 리턴합니다. 한 스레드에서 예외가 나도 모든 루프가 멈추고 그 예외가 `run`에서 다시 던져집니다 |
+| `itda::sleep_for` | 스레드마다 현재 루프가 다르므로 그대로 동작합니다 |
+
+연결이 고르게 나뉘는지는 커널의 해시에 달려서, 연결이 적으면 한 스레드에 몰릴 수 있습니다. 한 연결 안의 요청은 순서대로 한 스레드에서 처리됩니다.
+
+직접 확인한 결과(`hello, world` 응답, `wrk -t3 -c96`, 서버는 CPU 0~2, 부하는 CPU 3~5에 고정, 3회씩):
+
+| `threads` | req/s |
+|---|---|
+| 1 | 약 122,000 |
+| 2 | 약 228,000~243,000 |
+| 3 | 약 275,000~280,000 |
+
+3개에서는 부하 생성기도 CPU 3개를 쓰고 있어서 한계가 서버인지 부하 쪽인지 가르지 못했습니다. 이 숫자는 이 컴퓨터에서 한 번 잰 값이고 다른 환경에서는 달라집니다.
 
 ## 낮은 수준: `http::serve`
 
@@ -89,6 +117,7 @@ auto type = request.header("content-type");    // 없으면 ""
 ```
 
 - 핸들러 밖으로 가져가야 하는 값은 위의 `std::string` 함수로 읽으세요. `Request`를 값으로 받았다면 핸들러 안에서는 코루틴이 `co_await`로 멈춘 뒤에도 안전하게 쓸 수 있습니다.
+- 본문이 JSON이면 `request.json()`이 `Json`을 돌려줍니다 ([9장](09-json.md)). 잘못된 JSON이면 `std::invalid_argument`를 던지므로 핸들러가 잡지 않으면 500입니다.
 - `Request`를 값 대신 `const Request &`로 받아도 됩니다. 서버가 핸들러 작업이 끝날 때까지 요청을 들고 있으므로 `co_await` 뒤에도 안전하고, 이동조차 하지 않아 가장 가볍습니다. 다만 요청을 다른 곳(다른 작업이나 저장소)으로 넘길 계획이면 값으로 받아 소유하세요.
 - 퍼센트 디코딩이 필요한 다른 문자열은 `http::url_decode(text, plus_as_space = false)`를 쓰세요. 잘못된 `%` 표기는 그대로 둡니다.
 
@@ -124,7 +153,8 @@ co_return Response{.status = 201, .headers = {{"Location", "/items/7"}}, .body =
 ```cpp
 Response::text("hello\n");              // 200, text/plain; charset=utf-8
 Response::html("<h1>hi</h1>", 201);     // 상태 코드는 두 번째 인자
-Response::json(R"({"ok":true})");       // application/json. 본문은 그대로 보냅니다 (직렬화는 하지 않음)
+Response::json(R"({"ok":true})");       // application/json. 문자열은 그대로 보냅니다
+Response::json(Json{{"ok", true}});      // Json 값은 dump()해서 보냅니다 (9장)
 Response::redirect("/login");           // 302 + Location (두 번째 인자로 301 등)
 ```
 

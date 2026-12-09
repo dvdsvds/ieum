@@ -121,12 +121,28 @@ itda::Task<> session(itda::TcpStream tcp, itda::TlsContext &context) {
 | 소멸 | 정상 상태면 close_notify를 한 번 보내고 소켓을 닫습니다 |
 | 마감 | 세 함수 모두 `Deadline`을 받고 지나면 `timed_out` |
 
+## https 클라이언트
+
+`http::get("https://...")`는 이 모듈이 처리합니다. 사용법과 인증서 검증 규칙은 [8장](08-http-client.md#https)에 있습니다. 직접 쓰려면 클라이언트용 `TlsContext`와 이름을 받는 `TlsStream` 생성자를 씁니다.
+
+```cpp
+itda::TlsContext context(itda::TlsContext::client);                 // 시스템 인증서 저장소
+itda::TlsContext pinned(itda::TlsContext::client, "ca.pem");        // 이 PEM 파일의 인증서만 믿음
+itda::TcpStream tcp = co_await itda::connect("example.com", 443, deadline);
+itda::TlsStream stream(std::move(tcp), context, "example.com");     // SNI를 보내고 이 이름으로 검증
+co_await stream.handshake(deadline);                                 // 검증 실패는 std::runtime_error
+```
+
+`TlsContext`는 여러 스레드가 함께 써도 됩니다. `TlsStream`은 서버용과 같은 `read_some`, `write_all`을 씁니다.
+
 ## 오류
 
 | 어디서 | 상황 | 던지는 것 |
 |---|---|---|
 | `TlsContext(...)` | 파일이 없음, 인증서와 키가 안 맞음, 암호 걸린 키, 형식 오류 | `std::runtime_error` (`itda: loading the certificate and key: error:...`) |
+| `TlsContext(TlsContext::client, ca_file)` | 믿을 인증서 파일을 읽지 못함 | `std::runtime_error` (`itda: loading the trusted certificates: ...`) |
 | `TlsStream(...)` | 메모리 부족 | `std::bad_alloc` |
+| `handshake` (클라이언트) | 서버 인증서 검증 실패: 만료, 모르는 발급자, 이름 불일치 | `std::runtime_error` (`itda: tls certificate verification failed: ...`) |
 | `handshake` | 마감이 지남 | `std::system_error`, `std::errc::timed_out` |
 | `handshake` | 클라이언트가 중간에 닫음 | `std::system_error`, `std::errc::connection_reset` |
 | `handshake`, `read_some`, `write_all` | 프로토콜 오류 (평문 접속, 지원하지 않는 버전, 잘못된 레코드) | `std::system_error`, `std::errc::protocol_error` |
@@ -149,11 +165,11 @@ itda::Task<> session(itda::TcpStream tcp, itda::TlsContext &context) {
 
 | 있음 | 없음 (다음 단계) |
 |---|---|
-| TLS 1.2, 1.3 서버 | SNI (호스트 이름별 인증서) |
+| TLS 1.2, 1.3 서버와 클라이언트 | SNI (서버가 호스트 이름별 인증서를 고르기) |
 | PEM 인증서 체인과 개인 키 | ALPN, HTTP/2 |
 | 핸드셰이크 마감, 재협상 거부 | 클라이언트 인증서 (mTLS) |
 | `serve_tls`, `TlsStream` | kTLS, 인증서 재적재, 핸드셰이크 속도 제한 |
-| | 클라이언트 쪽 TLS (클라이언트 `connect`가 없음) |
+| | 클라이언트 인증서를 내는 쪽의 mTLS (클라이언트가 인증서를 보내기) |
 | | 암호 목록, 세션 재개 설정 (OpenSSL 기본값) |
 
 이유와 구현 메모는 [학습 10.12](../learn/10-tls.md#1012-다음-단계)에 있습니다.

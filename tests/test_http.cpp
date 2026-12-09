@@ -6,7 +6,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <netinet/in.h>
+#include <csignal>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <sys/resource.h>
@@ -380,6 +382,14 @@ void test_response_helpers() {
     CHECK(t.status == 201 && t.body == "hi" && t.headers.size() == 1 && t.headers[0].value == "text/plain; charset=utf-8");
     CHECK(http::Response::json("{}").headers[0].value == "application/json");
     CHECK(http::Response::html("<p>").headers[0].value.starts_with("text/html"));
+    const auto js = http::Response::json(Json{{"a", 1}, {"b", Json::array({true})}}, 201);
+    CHECK(js.status == 201 && js.body == R"({"a":1,"b":[true]})" && js.header("content-type") == "application/json");
+    CHECK(http::Response::json("{}").body == "{}" && http::Response::json(std::string("[1]")).body == "[1]" && http::Response::json(Json::object()).body == "{}");
+    auto with_body = make_request("POST", "/j");
+    with_body.body = R"({"name":"amy","n":[1,2]})";
+    CHECK(with_body.json()["name"].as_string() == "amy" && with_body.json()["n"].size() == 2);
+    with_body.body = "not json";
+    CHECK_THROWS(with_body.json());
     const auto r = http::Response::redirect("/x");
     CHECK(r.status == 302 && r.headers[0].name == "Location" && r.headers[0].value == "/x" && r.body.empty());
     CHECK(make_request("GET", "/a/b?x=1").path() == "/a/b");
@@ -477,6 +487,37 @@ Task<> client_checks(EventLoop &loop, std::string base, std::vector<std::string>
     loop.stop();
 }
 
+void test_threads() {
+    std::uint16_t port;
+    { EventLoop probe; TcpListener listener(probe, "127.0.0.1", 0); port = listener.port(); }
+    std::thread client([port] {
+        for (int tries = 0; tries < 200; ++tries) { // wait until the server listens
+            const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+            sockaddr_in addr{};
+            addr.sin_family = AF_INET;
+            addr.sin_port = htons(port);
+            ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+            const bool up = ::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0;
+            ::close(fd);
+            if (up) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        std::set<std::string> seen;
+        for (int i = 0; i < 60; ++i) {
+            const auto out = exchange(port, "GET / HTTP/1.1\r\nHost: x\r\n\r\n", 100);
+            CHECK(out.starts_with("HTTP/1.1 200"));
+            seen.insert(out.substr(out.rfind("\r\n\r\n") + 4));
+        }
+        CHECK(seen.size() >= 2); // the kernel spread the connections over several threads
+        ::kill(::getpid(), SIGINT);
+    });
+    http::Options options;
+    options.port = port;
+    options.threads = 4;
+    http::run(options, [](http::Request) { return http::Response::text(std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id()))); });
+    client.join(); // run() returned because of the SIGINT above
+}
+
 void test_block_on() {
     CHECK(block_on([]() -> Task<int> { co_await sleep_for(std::chrono::milliseconds(5)); co_return 42; }()) == 42);
     int ran = 0;
@@ -517,6 +558,7 @@ int main() {
     test_response_helpers();
     test_router();
     test_block_on();
+    test_threads();
     test_client();
     test_parser_mutations();
     test_chunked_decoder();

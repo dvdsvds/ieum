@@ -7,10 +7,15 @@ struct ssl_ctx_st;
 
 namespace itda {
 
-// Server-side TLS settings (TLS 1.2+); keep it alive while any TlsStream or serve_tls uses it.
+// TLS settings (TLS 1.2+); keep it alive while any TlsStream or serve_tls uses it. Sharing one context between threads is fine.
 class TlsContext {
 public:
-    TlsContext(const std::string &certificate_chain_pem, const std::string &private_key_pem); // file paths; throws std::runtime_error
+    struct ClientTag {};
+    static constexpr ClientTag client{};
+
+    TlsContext(const std::string &certificate_chain_pem, const std::string &private_key_pem); // server side: file paths; throws std::runtime_error
+    // Client side: verifies the server certificate and name against the system trust store, or against ca_file (a PEM file) when given.
+    explicit TlsContext(ClientTag, const std::string &ca_file = {}); // throws std::runtime_error
     TlsContext(const TlsContext &) = delete;
     TlsContext &operator=(const TlsContext &) = delete;
     ~TlsContext();
@@ -20,10 +25,11 @@ private:
     ssl_ctx_st *ctx_;
 };
 
-// Server side of one TLS connection over a TcpStream; same read/write contract as TcpStream. Do not move it.
+// One TLS connection over a TcpStream; same read/write contract as TcpStream. Do not move it.
 class TlsStream {
 public:
-    TlsStream(TcpStream tcp, TlsContext &context);
+    TlsStream(TcpStream tcp, TlsContext &context); // server side
+    TlsStream(TcpStream tcp, TlsContext &context, const std::string &server_name); // client side: sends server_name (SNI) and checks the certificate against it
     TlsStream(const TlsStream &) = delete;
     TlsStream &operator=(const TlsStream &) = delete;
     ~TlsStream(); // sends close_notify once if the connection is healthy
@@ -42,6 +48,10 @@ private:
 namespace http {
 // Like serve, but every connection is TLS; Timeouts::handshake limits the handshake and the context must outlive the loop.
 Task<> serve_tls(EventLoop &loop, TcpListener &listener, TlsContext &context, Handler handler, Timeouts timeouts = {}, Limits limits = {});
+namespace detail {
+void enable_https(); // lets http::get and friends open https:// URLs
+inline const bool https_enabled = (enable_https(), true); // including this header is what turns it on
+} // namespace detail
 } // namespace http
 
 } // namespace itda

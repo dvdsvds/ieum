@@ -35,6 +35,7 @@
 |---|---|
 | `TcpListener(EventLoop&, const std::string &host, std::uint16_t port, int backlog = 1024)` | IPv4 서버 소켓. 포트 0은 빈 포트 선택. 복사 불가 |
 | `Task<TcpStream> accept()` | 연결 하나를 받음 |
+| `TcpListener(..., int backlog = 1024, bool reuse_port = false)` | `reuse_port`가 참이면 여러 리스너가 같은 포트를 나눠 받음 (`SO_REUSEPORT`) |
 | `std::uint16_t port() const` | 실제로 열린 포트 |
 | `TcpStream` | 연결된 논블로킹 소켓. 이동만 가능, 소멸 시 닫음 |
 | `Task<std::size_t> read_some(std::span<std::byte>, Deadline = no_deadline)` | 읽은 바이트 수. 0은 상대가 닫음. 마감이 지나면 `std::system_error(timed_out)` |
@@ -56,10 +57,11 @@
 | `Handler` | `std::function<Task<Response>(Request &&)>`. 핸들러는 `Request`를 값이나 `const Request &`로 받아도 됨 |
 | `url_decode(text, plus_as_space = false)` | `%XX` 디코딩. 잘못된 표기는 그대로 둠 |
 | `Timeouts` | `idle` 60초, `header` 10초, `body` 30초, `write` 30초, `handshake` 10초 (TLS 전용). 모두 `std::chrono::milliseconds` |
+| `Options::threads` | 1보다 크면 스레드마다 루프와 리스너와 핸들러 복사본을 둠 ([4장](04-http-server.md#여러-스레드로-threads)) |
 | `Limits` | `max_connections`(0 = 자동), `accept_backoff`(50ms) |
 | `Options` | `host`("127.0.0.1"), `port`(8080), `timeouts`, `limits` |
 | `void run(const Options&, F handler)`, `void run(std::uint16_t port, F handler)` | 루프와 리스너를 만들어 서버를 띄우고 SIGINT/SIGTERM에서 멈춰 리턴. `F`는 `Response`나 `Task<Response>`를 돌려주는 `f(Request)`, `f(const Request &)`, `f(loop, request)` |
-| `ClientOptions` | `timeout`(30초, 접속 포함 전체), `headers` |
+| `ClientOptions` | `timeout`(30초, 접속 포함 전체), `headers`, `ca_file`(https 전용) |
 | `Task<Response> fetch(method, url, body = {}, ClientOptions = {})`, `get(url, opts)`, `post(url, body, opts)` | http:// 클라이언트 ([8장](08-http-client.md)) |
 | `Task<> serve(EventLoop&, TcpListener&, Handler, Timeouts = {}, Limits = {})` | 연결을 받아 요청마다 핸들러를 호출. `spawn`해서 쓰며 루프가 멈출 때까지 돎 |
 | `Head parse_head(std::string_view)` | 요청 줄과 헤더 해석. `Head`는 `error`, `request`, `content_length`, `chunked`, `keep_alive` |
@@ -76,6 +78,27 @@
 | `Task<std::size_t> read_some(std::span<std::byte>, Deadline = no_deadline)` | 읽은 바이트 수. 0은 상대가 닫음 |
 | `Task<> write_all(std::span<const std::byte>, Deadline = no_deadline)` | 전부 보냄 |
 | `Task<> http::serve_tls(EventLoop&, TcpListener&, TlsContext&, Handler, Timeouts = {}, Limits = {})` | `serve`와 같되 모든 연결이 TLS. `Timeouts::handshake`가 핸드셰이크를 제한 |
+
+## `itda/json.hpp`
+
+| 항목 | 설명 |
+|---|---|
+| `Json` | JSON 값 (null, bool, int64, double, string, array, object). 값 의미, 복사는 깊은 복사 |
+| `Json{{"k", v}, ...}`, `Json::array({...})`, `Json::object()` | 만들기 |
+| `Json::parse(text)` | 해석. 잘못되면 `std::invalid_argument` |
+| `dump(indent = -1)` | 문자열로. 음수면 한 줄 |
+| `as_bool/as_int/as_double/as_string(기본값)` | 타입이 다르면 기본값 (던지지 않음) |
+| `type()`, `is_*()`, `size()`, `contains(key)` | 조회 |
+| `operator[](key)`, `operator[](index)` | const는 없으면 null, 쓰기는 만들어 가며 접근 |
+| `push_back(item)`, `items()`, `members()` | 배열 추가, 순회 |
+
+## `itda/tls.hpp` (클라이언트 쪽 추가분)
+
+| 항목 | 설명 |
+|---|---|
+| `TlsContext(TlsContext::client, ca_file = "")` | 클라이언트용. 서버 인증서와 이름을 검증. `ca_file`이 비면 시스템 저장소 |
+| `TlsStream(TcpStream, TlsContext &, const std::string &server_name)` | 클라이언트 쪽 연결. SNI를 보내고 인증서를 이 이름(또는 주소)으로 검증 |
+| 이 헤더를 포함 | `http::get`, `post`, `fetch`가 `https://`를 열게 됨 |
 
 ## 던지는 예외 요약
 

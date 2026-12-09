@@ -2,12 +2,16 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <atomic>
 #include <csignal>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <sys/resource.h>
 #include <stdexcept>
 #include <system_error>
+#include <thread>
+#include <vector>
 
 namespace itda::http {
 
@@ -326,24 +330,52 @@ ChunkedDecoder::Status ChunkedDecoder::feed(std::string &buffer, std::string &bo
 Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts, Limits limits) { return detail::accept_loop(loop, listener, std::move(handler), timeouts, limits, true, plain_session); }
 
 namespace {
-EventLoop *g_running = nullptr;
-void on_signal(int) { if (g_running) g_running->stop(); } // stop() is signal-safe
+std::atomic<const std::vector<EventLoop *> *> g_loops{nullptr};
+void on_signal(int) { if (const auto *loops = g_loops.load()) for (EventLoop *loop : *loops) loop->stop(); } // stop() is signal-safe
 } // namespace
 
 void detail::run_impl(const Options &options, Handler handler) {
-    EventLoop loop;
-    TcpListener listener(loop, options.host, options.port);
-    g_running = &loop;
+    const std::size_t count = std::max<std::size_t>(options.threads, 1);
+    Limits limits = options.limits;
+    if (count > 1) limits.max_connections = ((limits.max_connections ? limits.max_connections : default_max_connections()) + count - 1) / count; // the total is split evenly
+    std::vector<std::unique_ptr<EventLoop>> loops;
+    std::vector<std::unique_ptr<TcpListener>> listeners;
+    std::uint16_t port = options.port;
+    for (std::size_t i = 0; i < count; ++i) {
+        loops.push_back(std::make_unique<EventLoop>());
+        listeners.push_back(std::make_unique<TcpListener>(*loops.back(), options.host, port, 1024, count > 1));
+        port = listeners.front()->port(); // with port 0 the first listener picks it and the rest join it
+    }
+    std::vector<EventLoop *> all;
+    for (const auto &loop : loops) all.push_back(loop.get());
+    for (std::size_t i = 0; i < count; ++i) loops[i]->spawn(serve(*loops[i], *listeners[i], handler, options.timeouts, limits)); // each loop gets a copy of the handler
+
     struct sigaction action{}, old_int{}, old_term{};
     action.sa_handler = on_signal;
     sigemptyset(&action.sa_mask);
+    g_loops = &all;
     sigaction(SIGINT, &action, &old_int);
     sigaction(SIGTERM, &action, &old_term);
-    loop.spawn(serve(loop, listener, std::move(handler), options.timeouts, options.limits));
-    loop.run();
+
+    std::mutex mutex;
+    std::exception_ptr error;
+    const auto run_loop = [&](EventLoop &loop) {
+        try { loop.run(); }
+        catch (...) {
+            { const std::lock_guard lock(mutex); if (!error) error = std::current_exception(); }
+            for (EventLoop *other : all) other->stop();
+        }
+    };
+    std::vector<std::thread> workers;
+    for (std::size_t i = 1; i < count; ++i) workers.emplace_back(run_loop, std::ref(*loops[i]));
+    run_loop(*loops[0]);
+    for (EventLoop *loop : all) loop->stop(); // the main loop is done, so stop the others
+    for (auto &worker : workers) worker.join();
+
     sigaction(SIGINT, &old_int, nullptr);
     sigaction(SIGTERM, &old_term, nullptr);
-    g_running = nullptr;
+    g_loops = nullptr;
+    if (error) std::rethrow_exception(error);
 }
 
 } // namespace itda::http

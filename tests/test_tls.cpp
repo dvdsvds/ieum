@@ -20,7 +20,7 @@ using namespace itda;
 using namespace std::chrono_literals;
 
 // Writes a throwaway self-signed certificate and key into dir.
-void make_certificate(const std::filesystem::path &dir) {
+void make_certificate(const std::filesystem::path &dir, const char *common_name = "localhost", const std::string &prefix = "") {
     EVP_PKEY *key = EVP_EC_gen("P-256");
     X509 *cert = X509_new();
     CHECK(key && cert);
@@ -30,10 +30,10 @@ void make_certificate(const std::filesystem::path &dir) {
     X509_gmtime_adj(X509_getm_notAfter(cert), 3600);
     X509_set_pubkey(cert, key);
     X509_NAME *name = X509_get_subject_name(cert);
-    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char *>("localhost"), -1, -1, 0);
+    X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char *>(common_name), -1, -1, 0);
     X509_set_issuer_name(cert, name);
     CHECK(X509_sign(cert, key, EVP_sha256()) > 0);
-    FILE *c = std::fopen((dir / "cert.pem").c_str(), "w"), *k = std::fopen((dir / "key.pem").c_str(), "w");
+    FILE *c = std::fopen((dir / (prefix + "cert.pem")).c_str(), "w"), *k = std::fopen((dir / (prefix + "key.pem")).c_str(), "w");
     CHECK(c && k && PEM_write_X509(c, cert) == 1 && PEM_write_PrivateKey(k, key, nullptr, nullptr, 0, nullptr, nullptr) == 1);
     std::fclose(c);
     std::fclose(k);
@@ -86,6 +86,48 @@ template <class F> void with_server(TlsContext &context, http::Timeouts timeouts
     client.join();
 }
 
+// True when the task throws an exception whose message contains text.
+Task<bool> fails_with(Task<http::Response> task, std::string text) {
+    try { co_await std::move(task); }
+    catch (const std::exception &error) { co_return std::string(error.what()).find(text) != std::string::npos; }
+    co_return false;
+}
+
+Task<> https_checks(EventLoop &loop, std::uint16_t tls_port, std::uint16_t plain_port, std::uint16_t other_port, std::string ca, std::string other_ca) {
+    http::ClientOptions trusted;
+    trusted.ca_file = ca;
+    http::ClientOptions missing_ca;
+    missing_ca.ca_file = "/nonexistent/ca.pem";
+    const std::string base = "https://localhost:" + std::to_string(tls_port);
+
+    const auto got = co_await http::get(base + "/x?y=1", trusted);
+    CHECK(got.status == 200 && got.body == "GET /x?y=1 0");
+    const auto posted = co_await http::post(base + "/p", "hello", trusted);
+    CHECK(posted.body == "POST /p 5");
+    const auto head = co_await http::fetch("HEAD", base + "/h", "", trusted);
+    CHECK(head.status == 200 && head.body.empty());
+    CHECK(co_await fails_with(http::get(base + "/"), "verification failed")); // the self-signed certificate is not in the system store
+    CHECK(co_await fails_with(http::get("https://127.0.0.1:" + std::to_string(tls_port) + "/", trusted), "verification failed")); // the certificate names localhost, not the address
+    CHECK(co_await fails_with(http::get(base + "/", missing_ca), "trusted certificates"));
+    http::ClientOptions trusts_other;
+    trusts_other.ca_file = other_ca;
+    CHECK(co_await fails_with(http::get("https://localhost:" + std::to_string(other_port) + "/", trusts_other), "verification failed")); // trusted, but issued for another name
+    CHECK(co_await fails_with(http::get("https://localhost:" + std::to_string(plain_port) + "/", trusted), "")); // a plain HTTP server is not TLS
+    loop.stop();
+}
+
+void test_https_client(TlsContext &context, const std::filesystem::path &dir) {
+    EventLoop loop;
+    make_certificate(dir, "other.example", "other-");
+    TlsContext other((dir / "other-cert.pem").string(), (dir / "other-key.pem").string());
+    TcpListener tls_listener(loop, "127.0.0.1", 0), plain_listener(loop, "127.0.0.1", 0), other_listener(loop, "127.0.0.1", 0);
+    loop.spawn(http::serve_tls(loop, tls_listener, context, handle));
+    loop.spawn(http::serve_tls(loop, other_listener, other, handle));
+    loop.spawn(http::serve(loop, plain_listener, handle));
+    loop.spawn(https_checks(loop, tls_listener.port(), plain_listener.port(), other_listener.port(), (dir / "cert.pem").string(), (dir / "other-cert.pem").string()));
+    loop.run();
+}
+
 int main() {
     char pattern[] = "/tmp/itda-tls-XXXXXX";
     CHECK(::mkdtemp(pattern));
@@ -121,6 +163,8 @@ int main() {
         CHECK(Clock::now() - start < 5s);
         ::close(fd);
     });
+
+    test_https_client(context, dir);
 
     std::filesystem::remove_all(dir);
     std::puts("all tls tests passed");

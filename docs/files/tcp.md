@@ -60,7 +60,7 @@ data가 빌 때까지:
 
 | 함수 | 동작 |
 |---|---|
-| 생성자 | IPv4 주소 변환 → `socket(NONBLOCK \| CLOEXEC)` → `SO_REUSEADDR` → `bind` → `listen` → `getsockname`으로 실제 포트 저장 |
+| 생성자 | IPv4 주소 변환 → `socket(NONBLOCK \| CLOEXEC)` → `SO_REUSEADDR` → (`reuse_port`이면 `SO_REUSEPORT`) → `bind` → `listen` → `getsockname`으로 실제 포트 저장 |
 | `accept()` | `accept4(NONBLOCK \| CLOEXEC)`를 먼저 시도. `EAGAIN`이면 `readable(fd)`를 기다렸다 반복 |
 | `port()` | 실제 포트 (포트 0을 주면 커널이 고른 값) |
 | 소멸자 | `forget` 후 `close` |

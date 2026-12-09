@@ -7,12 +7,12 @@
 | `project(itda VERSION 0.1.0 LANGUAGES CXX)` | 최소 CMake 3.22 |
 | 옵션 `ITDA_TLS` | 켜면 OpenSSL 3을 찾아 `itda::tls`(`src/tls.cpp`)와 `itda_tls_tests`, `https_server`를 만듦. 기본값 OFF |
 | 옵션 `ITDA_SANITIZE` | 켜면 `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`를 모든 대상에 적용. 오류가 나면 계속 진행하지 않고 즉시 종료 |
-| 라이브러리 `itda` (별칭 `itda::itda`) | `src/event_loop.cpp`, `src/tcp.cpp`, `src/http.cpp`, `src/http_client.cpp`로 만든 정적 라이브러리 |
+| 라이브러리 `itda` (별칭 `itda::itda`) | `src/event_loop.cpp`, `src/tcp.cpp`, `src/http.cpp`, `src/http_client.cpp`, `src/json.cpp`로 만든 정적 라이브러리 |
 | `target_include_directories(itda PUBLIC $<BUILD_INTERFACE:...include> $<INSTALL_INTERFACE:include>)` | 링크하는 쪽에서 `#include "itda/..."`가 보임 (소스 트리에서도, 설치한 뒤에도) |
 | `target_compile_features(itda PUBLIC cxx_std_20)` | 링크하는 쪽도 C++20으로 컴파일 |
 | `-Wall -Wextra -Wpedantic` | 라이브러리 자체(`PRIVATE`)만. 경고가 없는 상태를 유지 |
-| `PROJECT_IS_TOP_LEVEL` 안 | 예제 6개(`echo_server`, `http_server`, `http_client`, `http_run_async`, `http_router`, `tcp_line_server`)와 테스트 2개. 다른 프로젝트가 `add_subdirectory`로 가져올 때는 만들지 않음 |
-| 테스트 | `itda_tests`, `itda_http_tests`. 제한 시간 60초. 스레드를 쓰므로 `Threads::Threads` 링크 (라이브러리 자체는 필요 없음) |
+| `PROJECT_IS_TOP_LEVEL` 안 | 예제 7개(`echo_server`, `http_server`, `http_json`, `http_client`, `http_run_async`, `http_router`, `tcp_line_server`)와 테스트 2개. 다른 프로젝트가 `add_subdirectory`로 가져올 때는 만들지 않음 |
+| 테스트 | `itda_tests`, `itda_http_tests`, `itda_json_tests`. 제한 시간 60초. 스레드를 쓰므로 `Threads::Threads` 링크 (라이브러리 자체는 필요 없음) |
 
 ## 설치와 `find_package`
 

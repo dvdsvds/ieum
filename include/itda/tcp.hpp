@@ -33,7 +33,7 @@ private:
 // IPv4 listening socket; port 0 picks a free port.
 class TcpListener {
 public:
-    TcpListener(EventLoop &loop, const std::string &host, std::uint16_t port, int backlog = 1024);
+    TcpListener(EventLoop &loop, const std::string &host, std::uint16_t port, int backlog = 1024, bool reuse_port = false); // reuse_port lets several listeners share a port
     TcpListener(const TcpListener &) = delete;
     TcpListener &operator=(const TcpListener &) = delete;
     ~TcpListener();

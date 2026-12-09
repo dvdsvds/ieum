@@ -70,7 +70,7 @@ Task<TcpStream> connect(EventLoop &loop, std::string host, std::uint16_t port, D
     co_return std::move(stream);
 }
 
-TcpListener::TcpListener(EventLoop &loop, const std::string &host, std::uint16_t port, int backlog) : loop_(&loop) {
+TcpListener::TcpListener(EventLoop &loop, const std::string &host, std::uint16_t port, int backlog, bool reuse_port) : loop_(&loop) {
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
@@ -80,7 +80,7 @@ TcpListener::TcpListener(EventLoop &loop, const std::string &host, std::uint16_t
     const int yes = 1;
     socklen_t length = sizeof addr;
     auto *sa = reinterpret_cast<sockaddr *>(&addr);
-    if (::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes) < 0 || ::bind(fd_, sa, length) < 0 || ::listen(fd_, backlog) < 0 || ::getsockname(fd_, sa, &length) < 0) {
+    if (::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes) < 0 || (reuse_port && ::setsockopt(fd_, SOL_SOCKET, SO_REUSEPORT, &yes, sizeof yes) < 0) || ::bind(fd_, sa, length) < 0 || ::listen(fd_, backlog) < 0 || ::getsockname(fd_, sa, &length) < 0) {
         const int error = errno;
         ::close(fd_);
         throw std::system_error(error, std::system_category(), "listen");

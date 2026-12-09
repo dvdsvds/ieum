@@ -3,10 +3,13 @@
 #include <cerrno>
 #include <cstdint>
 #include <new>
+#include <optional>
 #include <openssl/bio.h>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
 #include <stdexcept>
+#include <arpa/inet.h>
+#include <openssl/x509v3.h>
 #include <sys/socket.h>
 
 namespace itda {
@@ -64,6 +67,18 @@ TlsContext::TlsContext(const std::string &certificate_chain_pem, const std::stri
     }
 }
 
+TlsContext::TlsContext(ClientTag, const std::string &ca_file) : ctx_(SSL_CTX_new(TLS_client_method())) {
+    if (!ctx_) fail_with_queue("SSL_CTX_new");
+    SSL_CTX_set_min_proto_version(ctx_, TLS1_2_VERSION);
+    SSL_CTX_set_options(ctx_, SSL_OP_NO_RENEGOTIATION | SSL_OP_IGNORE_UNEXPECTED_EOF);
+    SSL_CTX_set_mode(ctx_, SSL_MODE_ENABLE_PARTIAL_WRITE | SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER | SSL_MODE_RELEASE_BUFFERS);
+    SSL_CTX_set_verify(ctx_, SSL_VERIFY_PEER, nullptr);
+    if ((ca_file.empty() ? SSL_CTX_set_default_verify_paths(ctx_) : SSL_CTX_load_verify_locations(ctx_, ca_file.c_str(), nullptr)) != 1) {
+        SSL_CTX_free(ctx_);
+        fail_with_queue("loading the trusted certificates");
+    }
+}
+
 TlsContext::~TlsContext() { SSL_CTX_free(ctx_); }
 
 TlsStream::TlsStream(TcpStream tcp, TlsContext &context) : tcp_(std::move(tcp)), ssl_(SSL_new(context.native())) {
@@ -72,6 +87,14 @@ TlsStream::TlsStream(TcpStream tcp, TlsContext &context) : tcp_(std::move(tcp)),
     BIO_set_data(bio, reinterpret_cast<void *>(static_cast<std::intptr_t>(tcp_.fd())));
     SSL_set_bio(ssl_, bio, bio); // one BIO for both directions, owned by the SSL
     SSL_set_accept_state(ssl_);
+}
+
+TlsStream::TlsStream(TcpStream tcp, TlsContext &context, const std::string &server_name) : TlsStream(std::move(tcp), context) {
+    SSL_set_connect_state(ssl_);
+    unsigned char address[16];
+    const bool numeric = ::inet_pton(AF_INET, server_name.c_str(), address) == 1 || ::inet_pton(AF_INET6, server_name.c_str(), address) == 1;
+    if (numeric) { if (X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ssl_), server_name.c_str()) != 1) fail_with_queue("setting the expected address"); } // an address is no SNI name
+    else if (SSL_set_tlsext_host_name(ssl_, server_name.c_str()) != 1 || SSL_set1_host(ssl_, server_name.c_str()) != 1) fail_with_queue("setting the expected host name");
 }
 
 TlsStream::~TlsStream() {
@@ -96,17 +119,20 @@ Task<bool> TlsStream::next(int result, const char *what, Deadline deadline) {
         if (error == 0) co_return false;
         throw std::system_error(error, std::system_category(), what);
     }
-    default:
+    default: {
+        const long verify = SSL_get_verify_result(ssl_);
         broken_ = true;
         ERR_clear_error();
+        if (verify != X509_V_OK) throw std::runtime_error(std::string("itda: tls certificate verification failed: ") + X509_verify_cert_error_string(verify));
         throw_errc(std::errc::protocol_error, what);
+    }
     }
 }
 
 Task<> TlsStream::handshake(Deadline deadline) {
     while (true) {
         ERR_clear_error();
-        const int result = SSL_accept(ssl_);
+        const int result = SSL_is_server(ssl_) ? SSL_accept(ssl_) : SSL_connect(ssl_);
         if (result == 1) { established_ = true; co_return; }
         if (!co_await next(result, "tls handshake", deadline)) throw_errc(std::errc::connection_reset, "tls handshake");
     }
@@ -145,6 +171,25 @@ Task<> tls_session(TcpStream tcp, std::shared_ptr<detail::Shared> shared, TlsCon
     } catch (const std::system_error &) {}
 }
 } // namespace
+
+namespace {
+Task<Response> https_fetch(std::string method, std::string url, std::string body, ClientOptions options) {
+    const Deadline deadline = Clock::now() + options.timeout;
+    const detail::Url target = detail::parse_url(url);
+    detail::check_request(method, options);
+    const std::string request = detail::build_request(method, target, body, options);
+    TcpStream tcp = co_await connect(target.host, target.port, deadline);
+    static TlsContext shared(TlsContext::client); // the system trust store, built on first use
+    std::optional<TlsContext> own;
+    if (!options.ca_file.empty()) own.emplace(TlsContext::client, options.ca_file);
+    TlsStream stream(std::move(tcp), own ? *own : shared, target.host);
+    co_await stream.handshake(deadline);
+    co_await stream.write_all(std::as_bytes(std::span(request)), deadline);
+    co_return co_await detail::read_response(stream, method == "HEAD", deadline);
+}
+} // namespace
+
+void detail::enable_https() { detail::set_https_fetch(&https_fetch); }
 
 Task<> serve_tls(EventLoop &loop, TcpListener &listener, TlsContext &context, Handler handler, Timeouts timeouts, Limits limits) {
     return detail::accept_loop(loop, listener, std::move(handler), timeouts, limits, false, [&context](TcpStream stream, std::shared_ptr<detail::Shared> shared) { return tls_session(std::move(stream), std::move(shared), &context); });

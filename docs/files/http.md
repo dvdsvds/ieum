@@ -132,18 +132,34 @@ HTTP/1.0, 1.1 서버입니다. 사용법은 [usage/04](../usage/04-http-server.m
 - 처음 구현에서는 `Router`가 약 5~8% 느렸습니다(요청마다 코루틴 프레임 할당, 경로를 매번 벡터로 분리). `Task::ready`와 비코루틴 `operator()`, 고정 경로 문자열 비교로 고쳐 위 표가 되었습니다. 동기 핸들러를 `co_return`만 하는 코루틴으로 감싸는 방식도 같은 이유로 버렸습니다.
 - 경로 매개변수가 있는 패턴, 헤더 접근자(`std::string` 복사), 클라이언트는 이 측정에 포함하지 않았습니다.
 
+## 여러 스레드 (`run_impl`)
+
+`Options::threads`가 N > 1이면 `run_impl`이 아래처럼 합니다.
+
+1. `EventLoop`와 `TcpListener`를 N개 만듭니다. 리스너는 `SO_REUSEPORT`(`TcpListener`의 `reuse_port`)로 열고, 포트 0이면 첫 리스너가 정한 포트를 나머지가 씁니다. 모두 **주 스레드에서** 만들어서 포트를 못 여는 오류가 스레드 밖에서 바로 던져집니다.
+2. 각 루프에 `serve`를 `spawn`합니다. **핸들러는 값으로 복사**하므로 `Router`나 람다가 값으로 든 상태는 루프마다 따로입니다. `max_connections`는 전체를 N으로 나눠(올림) 씁니다.
+3. SIGINT/SIGTERM 핸들러(`on_signal`)가 읽는 `g_loops`(모든 루프의 목록)를 만들고 `sigaction`으로 설치합니다. 핸들러는 목록을 돌며 `stop()`을 부릅니다. `stop()`은 atomic 플래그와 eventfd 쓰기뿐이라 시그널 안에서 안전합니다.
+4. 루프 1..N-1은 `std::thread`에서 `run()`하고 주 스레드가 루프 0을 `run()`합니다. 한 루프에서 예외가 나면 첫 예외만 보관하고 모든 루프를 멈춥니다.
+5. 주 루프가 끝나면 나머지도 `stop()`하고 `join`한 뒤 시그널 처리를 복원하고, 보관한 예외가 있으면 다시 던집니다.
+
+측정(`hello, world`, `wrk -t3 -c96`, 서버는 CPU 0~2, 부하 생성기는 CPU 3~5에 고정, 3회씩): 스레드 1개 약 122k, 2개 약 228~243k, 3개 약 275~280k req/s. **3개일 때는 부하 생성기도 CPU 3개를 다 쓰고 있어서**, 증가가 둔해진 원인이 서버인지 부하 생성기인지 가르지 못했습니다. 컴퓨터가 vCPU 6개라 서버를 3개보다 크게 늘려 재지 못했습니다.
+
+스레드 안전성: 루프끼리 공유하는 것은 `g_loops`(설치한 뒤 읽기만)와 `error`(뮤텍스로 보호)뿐입니다. `EventLoop::current()`는 스레드마다 다른 thread-local입니다. ThreadSanitizer로 `test_threads`를 포함한 `itda_http_tests`를 돌려 경합이 없는 것을 확인했습니다 (ASLR를 끄는 `setarch -R`이 필요했습니다. 이 커널에서는 TSan이 그냥은 시작하지 못함).
+
 ## HTTP 클라이언트 (`src/http_client.cpp`)
 
 `fetch(method, url, body, options)` 하나가 모든 일을 하는 코루틴이고 `get`, `post`는 얇은 감싸기입니다. 매개변수를 모두 값으로 받아서 코루틴 프레임이 소유합니다.
 
-1. `parse_url`: `http://`만 받고(https는 `std::invalid_argument`), `host[:port]`, 경로와 쿼리를 나눕니다. 포트는 1~65535, `@`, `[`, `]`와 제어 문자가 있으면 거부합니다. `#` 뒤는 버립니다.
+1. `parse_url`: `http://`와 `https://`를 받고(기본 포트 80, 443), `host[:port]`, 경로와 쿼리를 나눕니다. 포트는 1~65535, `@`, `[`, `]`와 제어 문자가 있으면 거부합니다. `#` 뒤는 버립니다.
 2. 메서드(토큰 문자)와 사용자 헤더(이름과 값에 CR/LF/NUL 금지, `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`은 금지)를 검사합니다.
 3. 요청을 만듭니다: `Host`, `Connection: close`, 사용자 헤더, 본문이 있거나 `POST`/`PUT`/`PATCH`이면 `Content-Length`.
-4. `connect(host, port, deadline)`으로 접속하고 `write_all`로 보냅니다. **마감(`timeout`)은 하나**를 만들어 접속, 전송, 수신 모두에 씁니다.
+4. `connect(host, port, deadline)`으로 접속하고 `write_all`로 보냅니다 (https는 접속 뒤 `TlsStream` 핸드셰이크가 더 있음). **마감(`timeout`)은 하나**를 만들어 접속, 전송, 수신 모두에 씁니다.
 5. 응답 머리를 `"\r\n\r\n"`까지 읽고(8 KiB 초과는 오류) `parse_response_head`로 해석합니다. 100번대(101 제외)는 건너뛰고 다음 머리를 읽습니다.
 6. 본문: `HEAD`, 204, 304, 1xx는 없음. `Transfer-Encoding`이 있으면 `chunked`만 허용하고 서버와 같은 `ChunkedDecoder`로 해석. `Content-Length`가 있으면 그만큼(중복은 값이 같을 때만 허용, `max_body_size` 초과는 오류). 둘 다 없으면 연결이 닫힐 때까지 읽되 `max_body_size`를 넘으면 오류.
 
-연결 재사용, 리다이렉트, 압축, https, IPv6는 없습니다.
+**https**: `fetch`는 URL이 `https://`이면 `detail::set_https_fetch`로 등록된 함수를 부릅니다. 등록은 TLS 모듈이 합니다 ([tls.md](tls.md)). 코어 라이브러리는 OpenSSL에 의존하지 않습니다. 응답을 읽는 부분(`read_response`)과 URL 해석, 요청 만들기는 `http_internal.hpp`에 있어서 평문과 TLS가 같은 코드를 씁니다 (`read_response`는 `Stream` 템플릿).
+
+연결 재사용, 리다이렉트, 압축, IPv6는 없습니다.
 
 ## 설계 메모
 

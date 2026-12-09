@@ -13,6 +13,9 @@
 | `http::get`, `post`, `fetch` | URL이 http://가 아님(https 포함), 포트나 메서드나 헤더가 잘못됨 | `std::invalid_argument` | `itda: the client does not support https` |
 | `http::get`, `post`, `fetch` | 응답이 잘못됨, 본문이 `max_body_size` 초과, 본문이 모자란 채 끊김 | `std::runtime_error` | `itda: malformed response: ...` |
 | `http::get`, `post`, `fetch` | 접속 실패, 마감(`timeout`) 지남 | `std::system_error` | `connect: ...`, `timed_out` |
+| `Json::parse`, `request.json()` | JSON이 아님, 너무 깊음 | `std::invalid_argument` | `itda: bad JSON at offset N: ...` |
+| `Json::operator[]` (쓰기) | 객체나 배열이 아닌 값에 씀 | `std::logic_error` | `itda: Json is not an object` |
+| `http::get("https://...")` | 인증서 검증 실패 | `std::runtime_error` | `itda: tls certificate verification failed: ...` |
 | `EventLoop::current()`, `itda::sleep_for` | 이 스레드에 도는 루프가 없음 | `std::logic_error` | `itda: no EventLoop is running on this thread` |
 | `listener.accept()` | fd 고갈 (`EMFILE`, `ENFILE`), 메모리 부족 | `std::system_error` | `accept4: ...` |
 | `stream.read_some(buf, deadline)` | 마감이 지남 | `std::system_error`, 코드 `std::errc::timed_out` | `recv: Connection timed out` |

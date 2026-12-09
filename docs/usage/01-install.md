@@ -51,7 +51,7 @@ target_link_libraries(my_server PRIVATE itda::itda)
 g++ -std=c++20 -O2 -I vendor/itda/include main.cpp vendor/itda/src/*.cpp -o my_server
 ```
 
-소스는 `src/event_loop.cpp`, `src/tcp.cpp`, `src/http.cpp`, `src/http_client.cpp` 네 개입니다. TCP만 쓰면 `http.cpp`와 `http_client.cpp`는 빼도 됩니다.
+소스는 `src/event_loop.cpp`, `src/tcp.cpp`, `src/http.cpp`, `src/http_client.cpp`, `src/json.cpp` 다섯 개입니다. TCP만 쓰면 나머지는 빼도 됩니다. 멀티스레드 서버(`threads`)를 쓰면 `-pthread`를 붙이세요.
 
 ## itda를 직접 빌드하고 테스트하기
 
@@ -68,7 +68,7 @@ ctest --test-dir build --output-on-failure
 | `-DITDA_INSTALL=OFF` | 설치 규칙을 만들지 않음 (최상위일 때 기본 ON) |
 | `-DITDA_SANITIZE=ON` | AddressSanitizer와 UBSan. 개발 중 테스트용이며 느림 |
 
-빌드되는 실행 파일은 `echo_server`, `http_server`, `http_client`, `http_run_async`, `http_router`, `tcp_line_server`와 테스트 두 개입니다. 예제 설명은 [파일별 설명](../files/README.md)에 있습니다.
+빌드되는 실행 파일은 `echo_server`, `http_server`, `http_json`, `http_client`, `http_run_async`, `http_router`, `tcp_line_server`와 테스트 세 개(`itda_tests`, `itda_http_tests`, `itda_json_tests`)입니다. 예제 설명은 [파일별 설명](../files/README.md)에 있습니다.
 
 ## 내 프로그램도 sanitizer로 돌려 보기
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "itda/json.hpp"
 #include "itda/tcp.hpp"
 #include <chrono>
 #include <cstddef>
@@ -31,6 +32,7 @@ struct Request {
     bool has_param(std::string_view name) const noexcept;
     bool has_query(std::string_view name) const;
     std::string path() const { return std::string(path_view()); } // target without the query string
+    Json json() const { return Json::parse(body); } // throws std::invalid_argument when the body is not valid JSON
 
     // Zero-copy forms for hot paths: the views point into this Request and die with it.
     std::optional<std::string_view> header_view(std::string_view name) const noexcept;
@@ -50,6 +52,8 @@ struct Response {
     static Response text(std::string body, int status = 200) { return make("text/plain; charset=utf-8", std::move(body), status); }
     static Response html(std::string body, int status = 200) { return make("text/html; charset=utf-8", std::move(body), status); }
     static Response json(std::string body, int status = 200) { return make("application/json", std::move(body), status); } // body is sent as is
+    static Response json(const char *body, int status = 200) { return make("application/json", body, status); }
+    static Response json(const Json &value, int status = 200) { return make("application/json", value.dump(), status); }
     static Response redirect(std::string location, int status = 302) { return Response{.status = status, .headers = {{"Location", std::move(location)}}}; }
 
 private:
@@ -102,20 +106,27 @@ struct Limits {
 // Accepts connections until the loop stops.
 Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts = {}, Limits limits = {});
 
-// Client: plain http:// only (no TLS, no redirects, no connection reuse). The response body is limited to max_body_size.
+// Client: no redirects, no connection reuse; https:// needs the TLS module (link itda::tls and include itda/tls.hpp). The response body is limited to max_body_size.
 // Throws std::invalid_argument for a bad URL, method or header, std::system_error on socket errors or timeout, std::runtime_error for a malformed response.
 struct ClientOptions {
     std::chrono::milliseconds timeout{30'000}; // the whole exchange, including connecting
     std::vector<Header> headers{};             // Host, Content-Length, Transfer-Encoding and Connection are set by the client
+    std::string ca_file{};                     // https only: PEM file of trusted CAs; empty uses the system store
 };
 Task<Response> fetch(std::string method, std::string url, std::string body = {}, ClientOptions options = {});
 inline Task<Response> get(std::string url, ClientOptions options = {}) { return fetch("GET", std::move(url), {}, std::move(options)); }
 inline Task<Response> post(std::string url, std::string body, ClientOptions options = {}) { return fetch("POST", std::move(url), std::move(body), std::move(options)); }
 
+namespace detail {
+using HttpsFetch = Task<Response> (*)(std::string method, std::string url, std::string body, ClientOptions options);
+void set_https_fetch(HttpsFetch fetch) noexcept; // called by the TLS module
+} // namespace detail
+
 // One-call server: owns the loop and listener, stops on SIGINT/SIGTERM, then returns.
 struct Options {
     std::string host = "127.0.0.1"; // loopback by default; use "0.0.0.0" to accept from other machines
     std::uint16_t port = 8080;
+    std::size_t threads = 1; // above 1: that many loops on their own threads, each with a SO_REUSEPORT listener and its own copy of the handler
     Timeouts timeouts{};
     Limits limits{};
 };
