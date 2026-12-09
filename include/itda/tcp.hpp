@@ -1,28 +1,30 @@
 #pragma once
-#include "ieum/event_loop.hpp"
+#include "itda/event_loop.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string>
 #include <utility>
 
-namespace ieum {
+namespace itda {
 
 // Non-blocking connected socket; do not move or destroy it while an operation is pending.
 class TcpStream {
 public:
     TcpStream(EventLoop &loop, int fd) noexcept : loop_(&loop), fd_(fd) {}
-    TcpStream(TcpStream &&other) noexcept : loop_(other.loop_), fd_(std::exchange(other.fd_, -1)) {}
+    TcpStream(TcpStream &&other) noexcept : loop_(other.loop_), fd_(std::exchange(other.fd_, -1)), drained_(other.drained_) {}
     TcpStream &operator=(TcpStream &&) = delete;
     ~TcpStream() { close(); }
 
-    Task<std::size_t> read_some(std::span<std::byte> buffer); // 0 means the peer closed
-    Task<> write_all(std::span<const std::byte> data);
+    // Both throw std::system_error(std::errc::timed_out) when the deadline passes while waiting.
+    Task<std::size_t> read_some(std::span<std::byte> buffer, Deadline deadline = no_deadline); // 0 means the peer closed
+    Task<> write_all(std::span<const std::byte> data, Deadline deadline = no_deadline);
     void close() noexcept;
 
 private:
     EventLoop *loop_;
     int fd_;
+    bool drained_ = false; // the last read was short, so wait for readiness before reading again
 };
 
 // IPv4 listening socket; port 0 picks a free port.
@@ -42,4 +44,4 @@ private:
     std::uint16_t port_ = 0;
 };
 
-} // namespace ieum
+} // namespace itda

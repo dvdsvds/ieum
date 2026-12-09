@@ -1,5 +1,6 @@
 #pragma once
-#include "ieum/tcp.hpp"
+#include "itda/tcp.hpp"
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -7,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-namespace ieum::http {
+namespace itda::http {
 
 inline constexpr std::size_t max_head_size = 8 * 1024;
 inline constexpr std::size_t max_body_size = 1024 * 1024;
@@ -39,7 +40,15 @@ Head parse_head(std::string_view head);
 
 using Handler = std::function<Task<Response>(const Request &)>;
 
-// Accepts connections until the loop stops.
-Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler);
+// Connections are closed when a limit passes; the handler itself is not timed.
+struct Timeouts {
+    std::chrono::milliseconds idle{60'000};   // waiting for the first byte of a request
+    std::chrono::milliseconds header{10'000}; // whole header, from its first byte
+    std::chrono::milliseconds body{30'000};   // whole body
+    std::chrono::milliseconds write{30'000};  // whole response
+};
 
-} // namespace ieum::http
+// Accepts connections until the loop stops.
+Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts = {});
+
+} // namespace itda::http

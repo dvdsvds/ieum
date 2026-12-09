@@ -1,15 +1,31 @@
-# 벤치마크 계획
+# 벤치마크
 
-아직 측정한 결과가 없습니다.
+- [itda 개선 전후 비교](itda-tuning.md)
+- [p99 지연 분석](p99-analysis.md)
+- [결과](results.md): 비교 대상, 측정 방법, 환경과 버전, 수치 (`bench/run.py`가 생성)
+- `raw/`: 회차별 원본 수치(JSON)
+- [벤치마크 코드 설명](../files/bench.md)
+- [지표와 함정](../learn/08-benchmarking.md)
 
-## 대상
+## 재현
 
-Boost.Asio, Drogon, Go `net/http`, Rust `hyper`. TCP echo와 HTTP/1.1을 비교합니다.
+Ubuntu 24.04에서 확인했습니다. vCPU 5개 이상이 필요합니다.
+
+```sh
+sudo apt-get install -y g++ cmake ninja-build libboost-dev libboost-system-dev golang-go cargo wrk libdrogon-dev libjsoncpp-dev uuid-dev zlib1g-dev libssl-dev libc-ares-dev libbrotli-dev libyaml-cpp-dev libpq-dev libsqlite3-dev libmariadb-dev libhiredis-dev
+python3 bench/run.py
+# 중단되면 원본 JSON을 지정해 이어서 실행
+python3 bench/run.py --resume docs/benchmarks/raw/<파일>.json
+# 원본 JSON에서 결과 문서만 다시 생성
+python3 bench/run.py --report docs/benchmarks/raw/<파일>.json
+```
 
 ## 원칙
 
-- 서버와 부하 생성기를 서로 다른 머신에서 실행
-- 하드웨어, 커널, 컴파일러, 라이브러리 버전, 옵션 기록
-- 같은 스레드 수와 같은 응답 크기, 여러 번 반복해 중앙값과 편차 기록
-- 처리량, p50/p99 지연, 메모리 사용량 측정
-- 재현 스크립트와 원본 결과를 함께 공개하고, 뒤지는 항목도 그대로 게시
+- 뒤지는 항목도 그대로 게시
+- 결과 문서에는 비교 대상, 방법, 조건, 버전을 반드시 포함
+- `results.md`는 손으로 고치지 않고 다시 측정해 생성
+
+## 아직 하지 않은 것
+
+서버와 부하 생성기를 다른 머신에서 돌리는 측정, 멀티스레드 비교, 큰 본문, 연결 생성 비용 측정

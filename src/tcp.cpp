@@ -1,4 +1,4 @@
-#include "ieum/tcp.hpp"
+#include "itda/tcp.hpp"
 #include <arpa/inet.h>
 #include <cerrno>
 #include <netinet/in.h>
@@ -7,27 +7,30 @@
 #include <system_error>
 #include <unistd.h>
 
-namespace ieum {
+namespace itda {
 
 namespace {
 [[noreturn]] void fail(const char *what) { throw std::system_error(errno, std::system_category(), what); }
 bool would_block() noexcept { return errno == EAGAIN || errno == EWOULDBLOCK; }
+[[noreturn]] void timed_out(const char *what) { throw std::system_error(std::make_error_code(std::errc::timed_out), what); }
 } // namespace
 
-Task<std::size_t> TcpStream::read_some(std::span<std::byte> buffer) {
+Task<std::size_t> TcpStream::read_some(std::span<std::byte> buffer, Deadline deadline) {
     while (true) {
+        if (drained_ && !co_await loop_->readable(fd_, deadline)) timed_out("recv");
+        drained_ = false;
         const ssize_t n = ::recv(fd_, buffer.data(), buffer.size(), 0);
-        if (n >= 0) co_return static_cast<std::size_t>(n);
-        if (would_block()) co_await loop_->readable(fd_);
+        if (n >= 0) { drained_ = static_cast<std::size_t>(n) < buffer.size(); co_return static_cast<std::size_t>(n); }
+        if (would_block()) drained_ = true;
         else if (errno != EINTR) fail("recv");
     }
 }
 
-Task<> TcpStream::write_all(std::span<const std::byte> data) {
+Task<> TcpStream::write_all(std::span<const std::byte> data, Deadline deadline) {
     while (!data.empty()) {
         const ssize_t n = ::send(fd_, data.data(), data.size(), MSG_NOSIGNAL);
         if (n >= 0) data = data.subspan(static_cast<std::size_t>(n));
-        else if (would_block()) co_await loop_->writable(fd_);
+        else if (would_block()) { if (!co_await loop_->writable(fd_, deadline)) timed_out("send"); }
         else if (errno != EINTR) fail("send");
     }
 }
@@ -42,7 +45,7 @@ TcpListener::TcpListener(EventLoop &loop, const std::string &host, std::uint16_t
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
-    if (::inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1) throw std::invalid_argument("ieum: bad IPv4 address: " + host);
+    if (::inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1) throw std::invalid_argument("itda: bad IPv4 address: " + host);
     fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
     if (fd_ < 0) fail("socket");
     const int yes = 1;
@@ -70,4 +73,4 @@ Task<TcpStream> TcpListener::accept() {
     }
 }
 
-} // namespace ieum
+} // namespace itda

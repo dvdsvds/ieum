@@ -1,11 +1,12 @@
-#include "ieum/http.hpp"
+#include "itda/http.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
 #include <memory>
 #include <span>
+#include <system_error>
 
-namespace ieum::http {
+namespace itda::http {
 
 namespace {
 
@@ -74,38 +75,46 @@ std::string serialize(const Response &r, bool keep_alive, bool head_only) {
     return out;
 }
 
-Task<> send(TcpStream &stream, std::string_view text) { co_await stream.write_all(std::as_bytes(std::span(text))); }
+Task<> send(TcpStream &stream, std::string_view text, std::chrono::milliseconds limit) { co_await stream.write_all(std::as_bytes(std::span(text)), Clock::now() + limit); }
 
-Task<bool> fill(TcpStream &stream, std::string &buffer) {
+Task<bool> fill(TcpStream &stream, std::string &buffer, Deadline deadline) {
     std::array<char, 4096> chunk;
-    const auto n = co_await stream.read_some(std::as_writable_bytes(std::span(chunk)));
+    const auto n = co_await stream.read_some(std::as_writable_bytes(std::span(chunk)), deadline);
     buffer.append(chunk.data(), n);
     co_return n != 0;
 }
 
-Task<> session(TcpStream stream, std::shared_ptr<const Handler> handler) {
+Task<> exchange(TcpStream &stream, const Handler &handler, Timeouts limits) {
     std::string buffer; // may already hold the next pipelined request
     while (true) {
+        if (buffer.empty() && !co_await fill(stream, buffer, Clock::now() + limits.idle)) co_return;
+        const auto header_deadline = Clock::now() + limits.header;
         std::size_t end;
         while ((end = buffer.find("\r\n\r\n")) == std::string::npos && buffer.size() <= max_head_size)
-            if (!co_await fill(stream, buffer)) co_return;
+            if (!co_await fill(stream, buffer, header_deadline)) co_return;
         Head head = end == std::string::npos || end + 4 > max_head_size ? failed(431) : parse_head(std::string_view(buffer).substr(0, end + 4));
-        if (head.error) { co_await send(stream, serialize({.status = head.error}, false, false)); co_return; }
+        if (head.error) { co_await send(stream, serialize({.status = head.error}, false, false), limits.write); co_return; }
         buffer.erase(0, end + 4);
         const auto expect = head.request.header("expect");
-        if (head.request.minor_version == 1 && expect && iequals(*expect, "100-continue") && buffer.size() < head.content_length) co_await send(stream, "HTTP/1.1 100 Continue\r\n\r\n");
+        if (head.request.minor_version == 1 && expect && iequals(*expect, "100-continue") && buffer.size() < head.content_length) co_await send(stream, "HTTP/1.1 100 Continue\r\n\r\n", limits.write);
+        const auto body_deadline = Clock::now() + limits.body;
         while (buffer.size() < head.content_length)
-            if (!co_await fill(stream, buffer)) co_return;
+            if (!co_await fill(stream, buffer, body_deadline)) co_return;
         head.request.body = buffer.substr(0, head.content_length);
         buffer.erase(0, head.content_length);
 
         Response response;
-        try { response = co_await (*handler)(head.request); }
+        try { response = co_await handler(head.request); }
         catch (...) { response = {.status = 500}; head.keep_alive = false; }
         if (!valid(response)) { response = {.status = 500}; head.keep_alive = false; }
-        co_await send(stream, serialize(response, head.keep_alive, head.request.method == "HEAD"));
+        co_await send(stream, serialize(response, head.keep_alive, head.request.method == "HEAD"), limits.write);
         if (!head.keep_alive) co_return;
     }
+}
+
+// Timeouts and peer resets just end the connection without logging.
+Task<> session(TcpStream stream, std::shared_ptr<const Handler> handler, Timeouts limits) {
+    try { co_await exchange(stream, *handler, limits); } catch (const std::system_error &) {}
 }
 
 } // namespace
@@ -161,9 +170,9 @@ Head parse_head(std::string_view text) {
     return head;
 }
 
-Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler) {
+Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts) {
     const auto shared = std::make_shared<const Handler>(std::move(handler));
-    while (true) loop.spawn(session(co_await listener.accept(), shared));
+    while (true) loop.spawn(session(co_await listener.accept(), shared, timeouts));
 }
 
-} // namespace ieum::http
+} // namespace itda::http

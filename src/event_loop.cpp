@@ -1,6 +1,8 @@
-#include "ieum/event_loop.hpp"
+#include "itda/event_loop.hpp"
+#include <algorithm>
 #include <array>
 #include <cerrno>
+#include <climits>
 #include <cstdio>
 #include <stdexcept>
 #include <sys/epoll.h>
@@ -9,7 +11,7 @@
 #include <unistd.h>
 #include <utility>
 
-namespace ieum {
+namespace itda {
 
 namespace {
 [[noreturn]] void fail(const char *what) { throw std::system_error(errno, std::system_category(), what); }
@@ -31,8 +33,8 @@ struct EventLoop::Detached {
 
 EventLoop::Detached EventLoop::detach(Task<> task) {
     try { co_await task; }
-    catch (const std::exception &e) { std::fprintf(stderr, "ieum: task failed: %s\n", e.what()); }
-    catch (...) { std::fprintf(stderr, "ieum: task failed with unknown exception\n"); }
+    catch (const std::exception &e) { std::fprintf(stderr, "itda: task failed: %s\n", e.what()); }
+    catch (...) { std::fprintf(stderr, "itda: task failed with unknown exception\n"); }
 }
 
 EventLoop::EventLoop() {
@@ -60,33 +62,59 @@ void EventLoop::spawn(Task<> task) {
     handle.resume();
 }
 
-void EventLoop::watch(int fd, Event event, std::coroutine_handle<> h) {
-    Watch &w = watches_[fd];
-    auto &slot = event == Event::read ? w.reader : w.writer;
-    if (slot) throw std::logic_error("ieum: fd already awaited for this event");
-    slot = h;
-    try { arm(fd, w); } catch (...) { slot = {}; throw; }
+void EventLoop::watch(IoAwaiter &waiter) {
+    Watch &w = watches_[waiter.fd];
+    Slot &slot = waiter.event == Event::read ? w.reader : w.writer;
+    if (slot.waiter) throw std::logic_error("itda: fd already awaited for this event");
+    if (waiter.deadline != no_deadline) slot.timer = timers_.emplace(waiter.deadline, &waiter);
+    slot.waiter = &waiter;
+    ++pending_;
+    if (!w.registered) {
+        epoll_event ev{.events = EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET, .data = {.fd = waiter.fd}};
+        if (::epoll_ctl(epoll_fd_, EPOLL_CTL_ADD, waiter.fd, &ev) < 0) { const int error = errno; release(slot); throw std::system_error(error, std::system_category(), "epoll_ctl"); }
+        w.registered = true;
+    }
 }
 
-void EventLoop::arm(int fd, Watch &w) {
-    std::uint32_t mask = EPOLLONESHOT;
-    if (w.reader) mask |= EPOLLIN | EPOLLRDHUP;
-    if (w.writer) mask |= EPOLLOUT;
-    epoll_event ev{.events = mask, .data = {.fd = fd}};
-    if (::epoll_ctl(epoll_fd_, w.registered ? EPOLL_CTL_MOD : EPOLL_CTL_ADD, fd, &ev) < 0) fail("epoll_ctl");
-    w.registered = true;
+EventLoop::IoAwaiter *EventLoop::release(Slot &slot) noexcept {
+    IoAwaiter *waiter = std::exchange(slot.waiter, nullptr);
+    if (!waiter) return nullptr;
+    if (waiter->deadline != no_deadline) timers_.erase(slot.timer);
+    --pending_;
+    return waiter;
+}
+
+bool EventLoop::consume(int fd, Event event) noexcept {
+    auto it = watches_.find(fd);
+    if (it == watches_.end()) return false;
+    Watch &w = it->second;
+    return event == Event::read ? w.read_closed || std::exchange(w.read_ready, false) : w.write_closed || std::exchange(w.write_ready, false);
 }
 
 void EventLoop::forget(int fd) noexcept {
     if (auto it = watches_.find(fd); it != watches_.end()) {
         if (it->second.registered) ::epoll_ctl(epoll_fd_, EPOLL_CTL_DEL, fd, nullptr);
+        release(it->second.reader);
+        release(it->second.writer);
         watches_.erase(it);
     }
 }
 
-bool EventLoop::waiting() const noexcept {
-    for (const auto &[fd, w] : watches_) if (w.reader || w.writer) return true;
-    return false;
+int EventLoop::next_timeout() const noexcept {
+    if (timers_.empty()) return -1;
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(timers_.begin()->first - Clock::now()).count();
+    return static_cast<int>(std::clamp<decltype(left)>(left, 0, INT_MAX));
+}
+
+void EventLoop::expire() {
+    const auto now = Clock::now();
+    while (!timers_.empty() && timers_.begin()->first <= now) {
+        IoAwaiter *waiter = timers_.begin()->second;
+        Watch &w = watches_.at(waiter->fd);
+        release(waiter->event == Event::read ? w.reader : w.writer);
+        waiter->timed_out = true;
+        waiter->handle.resume();
+    }
 }
 
 void EventLoop::stop() noexcept {
@@ -97,8 +125,8 @@ void EventLoop::stop() noexcept {
 
 void EventLoop::run() {
     std::array<epoll_event, 64> events;
-    while (!stopped_ && waiting()) {
-        const int count = ::epoll_wait(epoll_fd_, events.data(), static_cast<int>(events.size()), -1);
+    while (!stopped_ && pending_ > 0) {
+        const int count = ::epoll_wait(epoll_fd_, events.data(), static_cast<int>(events.size()), next_timeout());
         if (count < 0 && errno != EINTR) fail("epoll_wait");
         for (int i = 0; i < count; ++i) {
             const int fd = events[i].data.fd;
@@ -108,16 +136,23 @@ void EventLoop::run() {
             if (it == watches_.end()) continue;
             Watch &w = it->second;
             const bool broken = got & (EPOLLERR | EPOLLHUP);
-            std::coroutine_handle<> reader, writer;
-            if (broken || (got & (EPOLLIN | EPOLLRDHUP))) reader = std::exchange(w.reader, {});
-            if (broken || (got & EPOLLOUT)) writer = std::exchange(w.writer, {});
-            if (w.reader || w.writer) arm(fd, w);
-            // w may be invalidated by resume(), so it is not used past this point
-            if (reader) reader.resume();
-            if (writer) writer.resume();
+            if (broken || (got & EPOLLRDHUP)) w.read_closed = true;
+            if (broken) w.write_closed = true;
+            if (broken || (got & (EPOLLIN | EPOLLRDHUP))) w.read_ready = true;
+            if (broken || (got & EPOLLOUT)) w.write_ready = true;
+            IoAwaiter *reader = w.read_ready ? release(w.reader) : nullptr;
+            IoAwaiter *writer = w.write_ready ? release(w.writer) : nullptr;
+            if (reader) w.read_ready = false;
+            if (writer) w.write_ready = false;
+            // resume() may invalidate w and either awaiter, so copy the handles first
+            const auto first = reader ? reader->handle : std::coroutine_handle<>{};
+            const auto second = writer ? writer->handle : std::coroutine_handle<>{};
+            if (first) first.resume();
+            if (second) second.resume();
         }
+        expire();
     }
     stopped_ = false;
 }
 
-} // namespace ieum
+} // namespace itda

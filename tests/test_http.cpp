@@ -1,6 +1,7 @@
-#include "ieum/http.hpp"
+#include "itda/http.hpp"
 #include <arpa/inet.h>
 #include <array>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <netinet/in.h>
@@ -13,7 +14,7 @@
 
 #define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #cond); std::exit(1); } } while (0)
 
-using namespace ieum;
+using namespace itda;
 
 int error_of(const std::string &fields, const std::string &line = "GET / HTTP/1.1") { return http::parse_head(line + "\r\n" + fields + "\r\n").error; }
 
@@ -61,14 +62,11 @@ Task<http::Response> handle(const http::Request &r) {
     co_return http::Response{.body = r.method + " " + r.target + " " + r.body};
 }
 
+int open_to(std::uint16_t port);
+
 // Sends the input in pieces of the given size and returns everything the server sends back.
 std::string exchange(std::uint16_t port, const std::string &input, std::size_t piece) {
-    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-    CHECK(::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0);
+    const int fd = open_to(port);
     for (std::size_t off = 0; off < input.size(); off += piece)
         if (::send(fd, input.data() + off, std::min(piece, input.size() - off), MSG_NOSIGNAL) <= 0) break;
     ::shutdown(fd, SHUT_WR);
@@ -83,6 +81,48 @@ std::size_t count(const std::string &s, const std::string &what) {
     std::size_t n = 0;
     for (auto at = s.find(what); at != std::string::npos; at = s.find(what, at + 1)) ++n;
     return n;
+}
+
+int open_to(std::uint16_t port) {
+    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    CHECK(::connect(fd, reinterpret_cast<sockaddr *>(&addr), sizeof addr) == 0);
+    return fd;
+}
+
+// Sends a prefix, then optionally one byte every 20 ms, and returns once the server closes.
+void expect_close(std::uint16_t port, const std::string &prefix, bool trickle) {
+    const int fd = open_to(port);
+    ::send(fd, prefix.data(), prefix.size(), MSG_NOSIGNAL);
+    const auto start = Clock::now();
+    char byte;
+    while (true) {
+        const ssize_t n = ::recv(fd, &byte, 1, MSG_DONTWAIT);
+        if (n == 0 || (n < 0 && errno != EAGAIN)) break;
+        CHECK(Clock::now() - start < std::chrono::seconds(5));
+        if (trickle) ::send(fd, "a", 1, MSG_NOSIGNAL);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    ::close(fd);
+}
+
+void test_timeouts() {
+    using namespace std::chrono_literals;
+    EventLoop loop;
+    TcpListener listener(loop, "127.0.0.1", 0);
+    loop.spawn(http::serve(loop, listener, handle, {.idle = 200ms, .header = 200ms, .body = 200ms, .write = 200ms}));
+    std::thread client([&, port = listener.port()] {
+        expect_close(port, "", false);
+        expect_close(port, "GET / HTTP/1.1\r\nX: ", true);
+        expect_close(port, "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n", true);
+        CHECK(exchange(port, "GET /ok HTTP/1.1\r\nHost: x\r\n\r\n", 100).starts_with("HTTP/1.1 200"));
+        loop.stop();
+    });
+    loop.run();
+    client.join();
 }
 
 void test_server() {
@@ -113,5 +153,6 @@ int main() {
     test_parser();
     test_parser_mutations();
     test_server();
+    test_timeouts();
     std::puts("all http tests passed");
 }

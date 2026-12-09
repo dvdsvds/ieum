@@ -1,11 +1,14 @@
-#include "ieum/tcp.hpp"
+#include "itda/tcp.hpp"
 #include <arpa/inet.h>
 #include <array>
 #include <cstdio>
+#include <chrono>
 #include <cstdlib>
 #include <netinet/in.h>
 #include <stdexcept>
 #include <string>
+#include <system_error>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <thread>
 #include <unistd.h>
@@ -13,7 +16,7 @@
 
 #define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #cond); std::exit(1); } } while (0)
 
-using namespace ieum;
+using namespace itda;
 
 Task<int> answer() { co_return 42; }
 Task<int> boom() { throw std::runtime_error("boom"); co_return 0; }
@@ -87,6 +90,61 @@ void test_echo() {
     CHECK(remaining == 0);
 }
 
+// Data immediately followed by FIN must still produce EOF for a reader that was waiting.
+void test_eof_after_data() {
+    constexpr int count = 100;
+    EventLoop loop;
+    TcpListener listener(loop, "127.0.0.1", 0);
+    int remaining = count;
+    loop.spawn(accept_n(loop, listener, count, remaining));
+    std::vector<std::thread> clients;
+    for (int i = 0; i < count; ++i) clients.emplace_back([port = listener.port()] {
+        const int fd = connect_to(port);
+        CHECK(::send(fd, "hello", 5, MSG_NOSIGNAL) == 5);
+        ::shutdown(fd, SHUT_WR);
+        char buffer[16];
+        CHECK(::recv(fd, buffer, sizeof buffer, MSG_WAITALL) == 5);
+        CHECK(::recv(fd, buffer, sizeof buffer, 0) == 0);
+        ::close(fd);
+    });
+    loop.run();
+    for (auto &t : clients) t.join();
+    CHECK(remaining == 0);
+}
+
+Task<> blast(EventLoop &loop, TcpListener &listener, std::size_t size) {
+    TcpStream stream = co_await listener.accept();
+    std::array<std::byte, 1> eof;
+    CHECK(co_await stream.read_some(eof) == 0); // the peer's FIN is seen first
+    const std::vector<std::byte> data(size);
+    co_await stream.write_all(data);
+    loop.stop();
+}
+
+// A peer that shut down its write side and does not read yet must not make the loop spin.
+void test_no_spin_after_peer_shutdown() {
+    constexpr std::size_t size = 16 * 1024 * 1024;
+    EventLoop loop;
+    TcpListener listener(loop, "127.0.0.1", 0);
+    loop.spawn(blast(loop, listener, size));
+    std::thread client([port = listener.port()] {
+        const int fd = connect_to(port);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100)); // the server waits for the FIN
+        ::shutdown(fd, SHUT_WR);
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        std::vector<char> buffer(1 << 16);
+        std::size_t total = 0;
+        for (ssize_t n; (n = ::recv(fd, buffer.data(), buffer.size(), 0)) > 0;) total += static_cast<std::size_t>(n);
+        CHECK(total == size);
+        ::close(fd);
+    });
+    const auto cpu = [] { rusage u{}; ::getrusage(RUSAGE_SELF, &u); return u.ru_utime.tv_sec * 1000 + u.ru_utime.tv_usec / 1000 + u.ru_stime.tv_sec * 1000 + u.ru_stime.tv_usec / 1000; };
+    const auto before = cpu();
+    loop.run();
+    client.join();
+    CHECK(cpu() - before < 200);
+}
+
 Task<> accept_forever(TcpListener &listener) { co_await listener.accept(); }
 
 void test_stop_with_pending_task() {
@@ -96,6 +154,35 @@ void test_stop_with_pending_task() {
     std::thread stopper([&] { loop.stop(); });
     loop.run();
     stopper.join();
+}
+
+Task<> expect_timeout(EventLoop &loop, TcpListener &listener, bool &done) {
+    using namespace std::chrono_literals;
+    TcpStream stream = co_await listener.accept();
+    std::array<std::byte, 16> buffer;
+    for (int i = 0; i < 2; ++i) {
+        const auto start = Clock::now();
+        bool timed_out = false;
+        try { co_await stream.read_some(buffer, start + 50ms); } catch (const std::system_error &e) { timed_out = e.code() == std::errc::timed_out; }
+        CHECK(timed_out && Clock::now() - start >= 50ms);
+    }
+    const std::vector<std::byte> big(64 * 1024 * 1024);
+    bool timed_out = false;
+    try { co_await stream.write_all(big, Clock::now() + 50ms); } catch (const std::system_error &e) { timed_out = e.code() == std::errc::timed_out; }
+    CHECK(timed_out);
+    done = true;
+    loop.stop();
+}
+
+void test_timeout() {
+    EventLoop loop;
+    TcpListener listener(loop, "127.0.0.1", 0);
+    bool done = false;
+    loop.spawn(expect_timeout(loop, listener, done));
+    const int fd = connect_to(listener.port());
+    loop.run();
+    ::close(fd);
+    CHECK(done);
 }
 
 void test_bad_address() {
@@ -108,7 +195,10 @@ void test_bad_address() {
 int main() {
     test_task();
     test_echo();
+    test_eof_after_data();
+    test_no_spin_after_peer_shutdown();
     test_stop_with_pending_task();
     test_bad_address();
+    test_timeout();
     std::puts("all tests passed");
 }

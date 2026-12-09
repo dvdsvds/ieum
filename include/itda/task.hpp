@@ -4,7 +4,7 @@
 #include <optional>
 #include <utility>
 
-namespace ieum {
+namespace itda {
 
 template <class T = void> class Task;
 
@@ -71,4 +71,4 @@ template <class T> Task<T> Promise<T>::get_return_object() noexcept { return Tas
 inline Task<void> Promise<void>::get_return_object() noexcept { return Task<void>{std::coroutine_handle<Promise<void>>::from_promise(*this)}; }
 } // namespace detail
 
-} // namespace ieum
+} // namespace itda
