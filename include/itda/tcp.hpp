@@ -47,4 +47,9 @@ private:
     std::uint16_t port_ = 0;
 };
 
+// Connects to host:port over IPv4. The name lookup blocks the loop, so prefer an address or localhost for latency-sensitive code.
+// Throws std::system_error on failure or timeout (std::errc::timed_out) and std::runtime_error when the name cannot be resolved.
+Task<TcpStream> connect(EventLoop &loop, std::string host, std::uint16_t port, Deadline deadline = no_deadline);
+inline Task<TcpStream> connect(std::string host, std::uint16_t port, Deadline deadline = no_deadline) { return connect(EventLoop::current(), std::move(host), port, deadline); } // on the loop running this thread
+
 } // namespace itda

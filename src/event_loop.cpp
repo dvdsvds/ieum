@@ -55,7 +55,22 @@ void EventLoop::close_fds() noexcept {
     if (epoll_fd_ >= 0) ::close(epoll_fd_);
 }
 
+namespace {
+thread_local EventLoop *t_current = nullptr;
+struct CurrentGuard { // makes a loop current for the duration of a scope
+    EventLoop *previous;
+    explicit CurrentGuard(EventLoop *loop) noexcept : previous(std::exchange(t_current, loop)) {}
+    ~CurrentGuard() { t_current = previous; }
+};
+} // namespace
+
+EventLoop &EventLoop::current() {
+    if (!t_current) throw std::logic_error("itda: no EventLoop is running on this thread");
+    return *t_current;
+}
+
 void EventLoop::spawn(Task<> task) {
+    const CurrentGuard guard(this);
     auto handle = detach(std::move(task)).handle;
     handle.promise().loop = this;
     roots_.insert(handle.address());
@@ -131,6 +146,7 @@ void EventLoop::stop() noexcept {
 }
 
 void EventLoop::run() {
+    const CurrentGuard guard(this);
     std::array<epoll_event, 64> events;
     while (!stopped_ && (pending_ > 0 || !sleepers_.empty())) {
         const int count = ::epoll_wait(epoll_fd_, events.data(), static_cast<int>(events.size()), next_timeout());

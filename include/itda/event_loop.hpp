@@ -3,7 +3,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <map>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -47,6 +49,9 @@ public:
     SleepAwaiter sleep_for(std::chrono::milliseconds duration) noexcept { return {*this, Clock::now() + duration}; } // needs no fd
     IoAwaiter writable(int fd, Deadline deadline = no_deadline) noexcept { return {*this, fd, Event::write, deadline}; }
 
+    // The loop that is running (or spawning) on this thread; throws std::logic_error when there is none.
+    static EventLoop &current();
+
     void spawn(Task<> task); // starts the task now and owns it until it finishes
     void run();              // returns on stop() or when nothing is waiting
     void stop() noexcept;
@@ -84,5 +89,31 @@ private:
     std::size_t pending_ = 0;
     std::unordered_set<void *> roots_;
 };
+
+// Waits without blocking other tasks, on the loop running this thread: co_await itda::sleep_for(200ms).
+inline EventLoop::SleepAwaiter sleep_for(std::chrono::milliseconds duration) { return EventLoop::current().sleep_for(duration); }
+
+namespace detail {
+template <class T> Task<> block_on_task(Task<T> task, EventLoop &loop, std::optional<T> &value, std::exception_ptr &error) {
+    try { value.emplace(co_await std::move(task)); } catch (...) { error = std::current_exception(); }
+    loop.stop();
+}
+inline Task<> block_on_task(Task<> task, EventLoop &loop, std::optional<char> &, std::exception_ptr &error) {
+    try { co_await std::move(task); } catch (...) { error = std::current_exception(); }
+    loop.stop();
+}
+} // namespace detail
+
+// Runs a task on a fresh loop until it finishes and returns its result (or rethrows its exception). Blocks the calling thread:
+// handy in main() and scripts, e.g. auto response = itda::block_on(itda::http::get(url)).
+template <class T> T block_on(Task<T> task) {
+    EventLoop loop;
+    std::optional<std::conditional_t<std::is_void_v<T>, char, T>> value;
+    std::exception_ptr error;
+    loop.spawn(detail::block_on_task(std::move(task), loop, value, error));
+    loop.run();
+    if (error) std::rethrow_exception(error);
+    if constexpr (!std::is_void_v<T>) return std::move(*value);
+}
 
 } // namespace itda

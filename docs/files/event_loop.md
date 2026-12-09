@@ -58,6 +58,10 @@ epoll 기반 **단일 스레드** 이벤트 루프입니다. 코루틴이 "이 f
 
 **`stop()`**: `stopped_ = true` 후 eventfd에 씀. 시그널 핸들러에서도 안전(`write`는 async-signal-safe).
 
+**`current()`**: thread-local 포인터(`t_current`)가 가리키는 루프. 없으면 `std::logic_error`. `run()`과 `spawn()`이 시작할 때 `CurrentGuard`로 자신을 넣고 끝날 때 이전 값을 복원하므로 루프가 중첩돼도 안전합니다. 자유 함수 `itda::sleep_for(ms)`가 이것으로 `loop.sleep_for`를 부릅니다.
+
+**`block_on(task)`** (헤더 안 템플릿): 새 `EventLoop`를 만들고, `block_on_task`(작업을 `co_await`해 결과나 예외를 바깥 변수에 넣고 `loop.stop()`)를 `spawn`한 뒤 `run()`합니다. 끝나면 예외를 다시 던지거나 값을 돌려줍니다.
+
 **`spawn(task)`**: `detach(task)`로 최상위 코루틴을 만들고, `roots_`에 등록하고, 즉시 `resume()`.
 
 ## `run()` 한 바퀴

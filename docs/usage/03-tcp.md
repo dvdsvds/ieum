@@ -59,6 +59,24 @@ try {
 - 마감 시각이 이미 지난 상태로 불러도, 바로 읽을 수 있는 데이터가 있으면 읽습니다. 기다려야 할 때만 시간이 검사됩니다.
 - 시간 측정은 `itda::Clock`(`std::chrono::steady_clock`)입니다.
 
+## connect: 서버에 접속하기
+
+```cpp
+itda::Task<> talk() {
+    itda::TcpStream stream = co_await itda::connect("127.0.0.1", 9000, deadline);   // 현재 루프에서
+    // stream.write_all(...), stream.read_some(...)
+}
+```
+
+| 호출 | 설명 |
+|---|---|
+| `connect(host, port, deadline = 없음)` | 이 스레드의 루프에서 접속합니다 |
+| `connect(loop, host, port, deadline = 없음)` | 루프를 직접 지정합니다 |
+
+- IPv4만 지원합니다. `host`는 주소나 이름입니다. **이름 조회(`getaddrinfo`)는 루프를 막습니다.** 지연이 중요하면 주소나 `localhost`를 쓰세요.
+- 접속은 기다리지 않고 진행되며, `deadline`이 지나면 `std::system_error`(`std::errc::timed_out`)를 던집니다. 거절당하면 `std::system_error`(`connect: Connection refused`), 이름을 못 찾으면 `std::runtime_error`입니다.
+- 돌려받은 `TcpStream`은 서버가 `accept`로 받은 것과 같아서 `read_some`, `write_all`을 그대로 씁니다.
+
 ## 예제 1: echo 서버
 
 받은 것을 그대로 돌려줍니다 ([examples/echo_server.cpp](../../examples/echo_server.cpp)).
@@ -146,6 +164,5 @@ int main() {
 
 ## 아직 없는 것
 
-- 클라이언트 `connect`: 아직 없어서 외부 서버에 접속할 수 없습니다.
 - 한쪽만 닫기(`shutdown`): 없습니다. `close()`는 양쪽을 모두 닫습니다.
 - IPv6, UDP, Unix 도메인 소켓.

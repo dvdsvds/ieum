@@ -6,17 +6,15 @@ using http::Request, http::Response;
 
 int main() {
     http::Router router;
-    router.get("/", [](const Request &) { return Response::text("itda router example\n"); })
-        .post("/echo", [](const Request &request) {
-            const auto type = request.header("content-type").value_or("application/octet-stream"); // a string_view: copy it into a std::string
-            return Response{.headers = {{"Content-Type", std::string(type)}}, .body = request.body};
-        })
-        .get("/hello/:name", [](const Request &request) { return Response::text("hello, " + std::string(*request.param("name")) + "\n"); })
-        .get("/slow", [](EventLoop &loop, const Request &) -> Task<Response> {
-            co_await loop.sleep_for(std::chrono::milliseconds(200));
+    router.get("/", [](Request) { return Response::text("itda router example\n"); })
+        .post("/echo", [](Request request) { return Response{.headers = {{"Content-Type", request.header("content-type", "application/octet-stream")}}, .body = std::move(request.body)}; })
+        .get("/hello/:name", [](Request request) { return Response::text("hello, " + request.param("name") + "\n"); })
+        .get("/search", [](Request request) { return Response::text("q=" + request.query("q", "(none)") + "\n"); })
+        .get("/slow", [](Request) -> Task<Response> {
+            co_await sleep_for(std::chrono::milliseconds(200));
             co_return Response::text("done after 200 ms\n");
         })
-        .get("/headers", [](const Request &request) {
+        .get("/headers", [](Request request) {
             std::string out;
             for (const auto &h : request.headers) out += h.name + ": " + h.value + "\n";
             return Response::text(out);

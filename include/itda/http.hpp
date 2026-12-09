@@ -22,15 +22,30 @@ struct Request {
     int minor_version = 1;
     std::vector<Header> headers;
     std::vector<Header> params{}; // path parameters filled in by Router, values are not percent-decoded
-    std::optional<std::string_view> header(std::string_view name) const noexcept; // case-insensitive, first match
-    std::optional<std::string_view> param(std::string_view name) const noexcept;  // a Router path parameter, e.g. "id" for "/users/:id"
-    std::string_view path() const noexcept; // target without the query string
+
+    // Lookups return copies (fallback when missing), so nothing here can dangle.
+    std::string header(std::string_view name, std::string fallback = {}) const; // case-insensitive, first match
+    std::string param(std::string_view name, std::string fallback = {}) const;  // a Router path parameter, e.g. "id" for "/users/:id"
+    std::string query(std::string_view name, std::string fallback = {}) const;  // first "name=value" in the query string, percent-decoded
+    bool has_header(std::string_view name) const noexcept;
+    bool has_param(std::string_view name) const noexcept;
+    bool has_query(std::string_view name) const;
+    std::string path() const { return std::string(path_view()); } // target without the query string
+
+    // Zero-copy forms for hot paths: the views point into this Request and die with it.
+    std::optional<std::string_view> header_view(std::string_view name) const noexcept;
+    std::string_view path_view() const noexcept { return std::string_view(target).substr(0, target.find('?')); }
 };
+
+// Decodes %XX escapes; a malformed escape is kept as is. In query strings '+' also means a space.
+std::string url_decode(std::string_view text, bool plus_as_space = false);
 
 struct Response {
     int status = 200;
     std::vector<Header> headers{}; // Content-Length, Connection and Transfer-Encoding are set by the server
     std::string body{};
+
+    std::string header(std::string_view name, std::string fallback = {}) const; // case-insensitive, first match
 
     static Response text(std::string body, int status = 200) { return make("text/plain; charset=utf-8", std::move(body), status); }
     static Response html(std::string body, int status = 200) { return make("text/html; charset=utf-8", std::move(body), status); }
@@ -67,7 +82,8 @@ private:
     int error_ = 0;
 };
 
-using Handler = std::function<Task<Response>(const Request &)>;
+// The server moves each request in, so a handler may take it by value (Request), by const reference or by rvalue reference.
+using Handler = std::function<Task<Response>(Request &&)>;
 
 // Connections are closed when a limit passes; the handler itself is not timed.
 struct Timeouts {
@@ -86,6 +102,16 @@ struct Limits {
 // Accepts connections until the loop stops.
 Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts = {}, Limits limits = {});
 
+// Client: plain http:// only (no TLS, no redirects, no connection reuse). The response body is limited to max_body_size.
+// Throws std::invalid_argument for a bad URL, method or header, std::system_error on socket errors or timeout, std::runtime_error for a malformed response.
+struct ClientOptions {
+    std::chrono::milliseconds timeout{30'000}; // the whole exchange, including connecting
+    std::vector<Header> headers{};             // Host, Content-Length, Transfer-Encoding and Connection are set by the client
+};
+Task<Response> fetch(std::string method, std::string url, std::string body = {}, ClientOptions options = {});
+inline Task<Response> get(std::string url, ClientOptions options = {}) { return fetch("GET", std::move(url), {}, std::move(options)); }
+inline Task<Response> post(std::string url, std::string body, ClientOptions options = {}) { return fetch("POST", std::move(url), std::move(body), std::move(options)); }
+
 // One-call server: owns the loop and listener, stops on SIGINT/SIGTERM, then returns.
 struct Options {
     std::string host = "127.0.0.1"; // loopback by default; use "0.0.0.0" to accept from other machines
@@ -94,20 +120,17 @@ struct Options {
     Limits limits{};
 };
 
-using LoopHandler = std::function<Task<Response>(EventLoop &, const Request &)>;
-
 namespace detail {
-inline Task<Response> ready(Response response) { co_return std::move(response); }
-void run_impl(const Options &options, LoopHandler handler);
+void run_impl(const Options &options, Handler handler);
 
-// Accepts f(request) or f(loop, request), returning Response or Task<Response>.
-template <class F> LoopHandler adapt(F f) {
-    auto call = [f = std::move(f)](EventLoop &loop, const Request &request) {
-        if constexpr (std::is_invocable_v<const F &, EventLoop &, const Request &>) return f(loop, request);
-        else return f(request);
+// Accepts f(request) or f(loop, request), returning Response or Task<Response>; request may be taken by value or const reference.
+template <class F> Handler adapt(F f) {
+    auto call = [f = std::move(f)](Request &&request) {
+        if constexpr (std::is_invocable_v<const F &, EventLoop &, Request>) return f(EventLoop::current(), std::move(request));
+        else return f(std::move(request));
     };
-    if constexpr (std::is_same_v<std::invoke_result_t<decltype(call) &, EventLoop &, const Request &>, Task<Response>>) return call;
-    else return [call](EventLoop &loop, const Request &request) { return ready(call(loop, request)); };
+    if constexpr (std::is_same_v<std::invoke_result_t<decltype(call) &, Request>, Task<Response>>) return call;
+    else return [call](Request &&request) { return Task<Response>::ready(call(std::move(request))); };
 }
 } // namespace detail
 
@@ -121,11 +144,11 @@ public:
     template <class F> Router &put(std::string pattern, F handler) { return add("PUT", std::move(pattern), detail::adapt(std::move(handler))); }
     template <class F> Router &patch(std::string pattern, F handler) { return add("PATCH", std::move(pattern), detail::adapt(std::move(handler))); }
     template <class F> Router &del(std::string pattern, F handler) { return add("DELETE", std::move(pattern), detail::adapt(std::move(handler))); }
-    Task<Response> operator()(EventLoop &loop, const Request &request) const;
+    Task<Response> operator()(Request &&request) const; // routes and hands the same request to the handler, without copying it
 
 private:
-    struct Route { std::string method; std::vector<std::string> segments; LoopHandler handler; };
-    Router &add(std::string method, std::string pattern, LoopHandler handler);
+    struct Route { std::string method, pattern; std::vector<std::string> segments; bool dynamic; Handler handler; }; // static routes compare whole paths
+    Router &add(std::string method, std::string pattern, Handler handler);
     std::vector<Route> routes_;
 };
 

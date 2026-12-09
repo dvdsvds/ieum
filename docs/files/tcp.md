@@ -45,6 +45,17 @@ data가 빌 때까지:
 
 먼저 보내 보고 `EAGAIN`일 때만 기다립니다 (edge-triggered 규칙 1). `MSG_NOSIGNAL` 덕분에 끊긴 연결에 써도 `SIGPIPE`로 프로세스가 죽지 않고 `Broken pipe` 예외가 납니다.
 
+## `connect`
+
+| 단계 | 동작 |
+|---|---|
+| 이름 조회 | `getaddrinfo(AF_INET, SOCK_STREAM)`. **블로킹이라 루프를 막습니다.** 실패하면 `std::runtime_error("itda: cannot resolve ...")` |
+| 소켓 | `socket(NONBLOCK \| CLOEXEC)`를 만들어 바로 `TcpStream`에 담습니다 (이후 예외가 나도 fd가 닫힘) |
+| 접속 | `connect(2)`가 `EINPROGRESS`(또는 `EINTR`)면 `writable(fd, deadline)`을 기다립니다. 마감이 지나면 `std::system_error(timed_out)` |
+| 결과 | 쓰기 준비가 되면 `getsockopt(SO_ERROR)`를 읽어 0이 아니면 그 오류로 `std::system_error`(`connect: Connection refused` 등) |
+
+`connect(loop, host, port, deadline)`가 본체이고, 루프 없는 `connect(host, port, deadline)`는 `EventLoop::current()`를 넘기는 인라인 함수입니다. 매개변수를 값으로 받는 코루틴이라 호출한 쪽의 문자열이 사라져도 안전합니다. 첫 주소만 시도하고 IPv6는 없습니다.
+
 ## `TcpListener`
 
 | 함수 | 동작 |

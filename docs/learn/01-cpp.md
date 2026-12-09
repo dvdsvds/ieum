@@ -38,7 +38,7 @@ TcpStream &operator=(TcpStream &&) = delete;
 
 `parse_head`는 입력을 `string_view`로 잘라 가며 읽어서 복사를 피하고, `Request`에 저장할 때만 `std::string`으로 복사합니다. 입력 `buffer`가 곧 지워지기 때문입니다.
 
-`Request::header()`가 `std::optional<std::string_view>`를 돌려주는 것도 같은 이유로 가볍게 돌려주기 위해서입니다. 대신 **그 값은 `Request`가 살아 있는 동안만 유효**하고, `Header`처럼 `std::string`을 요구하는 곳에는 `std::string(값)`으로 복사해야 합니다.
+`Request::header()`는 처음에는 `std::optional<std::string_view>`를 돌려줘서 복사를 피했지만, 그 값이 `Request`가 살아 있는 동안만 유효하다는 점이 사용자에게 함정이었습니다. 그래서 지금은 `std::string` 복사본을 돌려주고(15자 이하는 할당이 없는 SSO), 복사 없는 `header_view()`는 고급용으로 따로 둡니다. 안전한 기본값과 빠른 선택지를 둘 다 두는 설계입니다.
 
 ## 1.4 바이트와 문자
 

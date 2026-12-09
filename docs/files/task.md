@@ -12,7 +12,7 @@
 | `detail::PromiseBase::FinalAwaiter` | 코루틴이 끝날 때 `continuation`으로 제어를 넘김 |
 | `detail::Promise<T>` | 값을 `std::optional<T>`에 보관. `return_value`로 받고 `result()`가 꺼냄 |
 | `detail::Promise<void>` | 값이 없는 버전. `return_void` |
-| `Task<T>` | 코루틴 핸들의 소유자이자 awaiter |
+| `Task<T>` | 코루틴 핸들의 소유자이자 awaiter. `Task<T>::ready(value)`는 핸들 없이 값만 가진 이미 끝난 작업 (`await_ready()`가 참이라 중단 없이 값을 돌려주고, 코루틴 프레임을 할당하지 않음). `T`가 `void`이면 없음 |
 
 ## 코루틴이 도는 순서
 

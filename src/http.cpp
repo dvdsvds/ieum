@@ -100,17 +100,67 @@ std::size_t default_max_connections() noexcept {
 }
 } // namespace detail
 
-std::optional<std::string_view> Request::header(std::string_view name) const noexcept {
+std::optional<std::string_view> Request::header_view(std::string_view name) const noexcept {
     for (const auto &h : headers) if (iequals(h.name, name)) return h.value;
     return std::nullopt;
 }
 
-std::optional<std::string_view> Request::param(std::string_view name) const noexcept {
+std::string Request::header(std::string_view name, std::string fallback) const {
+    const auto found = header_view(name);
+    return found ? std::string(*found) : std::move(fallback);
+}
+bool Request::has_header(std::string_view name) const noexcept { return header_view(name).has_value(); }
+
+std::string Request::param(std::string_view name, std::string fallback) const {
     for (const auto &p : params) if (p.name == name) return p.value;
-    return std::nullopt;
+    return fallback;
+}
+bool Request::has_param(std::string_view name) const noexcept {
+    return std::ranges::any_of(params, [&](const Header &p) { return p.name == name; });
 }
 
-std::string_view Request::path() const noexcept { return std::string_view(target).substr(0, target.find('?')); }
+std::string Response::header(std::string_view name, std::string fallback) const {
+    for (const auto &h : headers) if (iequals(h.name, name)) return h.value;
+    return fallback;
+}
+
+namespace {
+int hex_value(char c) noexcept { return c >= '0' && c <= '9' ? c - '0' : lower(c) >= 'a' && lower(c) <= 'f' ? lower(c) - 'a' + 10 : -1; }
+
+// Finds name in the query string; the decoded value goes to *value when it is not null.
+bool find_query(std::string_view target, std::string_view name, std::string *value) {
+    const auto mark = target.find('?');
+    if (mark == std::string_view::npos) return false;
+    for (std::string_view rest = target.substr(mark + 1); !rest.empty();) {
+        const auto amp = rest.find('&');
+        const std::string_view pair = rest.substr(0, amp);
+        rest = amp == std::string_view::npos ? std::string_view{} : rest.substr(amp + 1);
+        const auto eq = pair.find('=');
+        if (url_decode(pair.substr(0, eq), true) != name) continue;
+        if (value) *value = eq == std::string_view::npos ? std::string() : url_decode(pair.substr(eq + 1), true);
+        return true;
+    }
+    return false;
+}
+} // namespace
+
+std::string url_decode(std::string_view text, bool plus_as_space) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '%' && i + 2 < text.size() && hex_value(text[i + 1]) >= 0 && hex_value(text[i + 2]) >= 0) {
+            out += static_cast<char>(hex_value(text[i + 1]) * 16 + hex_value(text[i + 2]));
+            i += 2;
+        } else out += plus_as_space && text[i] == '+' ? ' ' : text[i];
+    }
+    return out;
+}
+
+std::string Request::query(std::string_view name, std::string fallback) const {
+    std::string value;
+    return find_query(target, name, &value) ? value : fallback;
+}
+bool Request::has_query(std::string_view name) const { return find_query(target, name, nullptr); }
 
 namespace {
 std::vector<std::string_view> split_path(std::string_view path) {
@@ -136,30 +186,34 @@ bool match(const std::vector<std::string> &pattern, const std::vector<std::strin
 }
 } // namespace
 
-Router &Router::add(std::string method, std::string pattern, LoopHandler handler) {
+Router &Router::add(std::string method, std::string pattern, Handler handler) {
     if (pattern.empty() || pattern.front() != '/') throw std::invalid_argument("route pattern must start with '/'");
     std::vector<std::string> segments;
     for (const auto part : split_path(pattern)) segments.emplace_back(part);
-    routes_.push_back({std::move(method), std::move(segments), std::move(handler)});
+    const bool dynamic = std::ranges::any_of(segments, [](const std::string &s) { return s.starts_with(':'); });
+    routes_.push_back({std::move(method), std::move(pattern), std::move(segments), dynamic, std::move(handler)});
     return *this;
 }
 
-Task<Response> Router::operator()(EventLoop &loop, const Request &request) const {
-    const auto parts = split_path(request.path());
+Task<Response> Router::operator()(Request &&request) const {
+    const std::string_view path = request.path_view();
+    std::vector<std::string_view> parts; // split once, and only when a pattern has parameters
+    bool split = false;
     std::vector<Header> params;
     std::string allowed;
     for (const auto &route : routes_) {
-        if (!match(route.segments, parts, params)) continue;
+        if (route.dynamic) {
+            if (!split) { parts = split_path(path); split = true; }
+            if (!match(route.segments, parts, params)) continue;
+        } else if (route.pattern != path) continue;
         if (route.method == request.method || (route.method == "GET" && request.method == "HEAD")) {
-            if (params.empty()) co_return co_await route.handler(loop, request);
-            Request copy = request; // the copy carries the parameters and lives in this frame while the handler runs
-            copy.params = std::move(params);
-            co_return co_await route.handler(loop, copy);
+            if (route.dynamic) request.params = std::move(params);
+            return route.handler(std::move(request));
         }
         if (allowed.find(route.method) == std::string::npos) allowed += (allowed.empty() ? "" : ", ") + route.method;
     }
-    if (!allowed.empty()) co_return Response{.status = 405, .headers = {{"Allow", std::move(allowed)}}, .body = "method not allowed\n"};
-    co_return Response{.status = 404, .body = "not found\n"};
+    if (!allowed.empty()) return Task<Response>::ready(Response{.status = 405, .headers = {{"Allow", std::move(allowed)}}, .body = "method not allowed\n"});
+    return Task<Response>::ready(Response{.status = 404, .body = "not found\n"});
 }
 
 Head parse_head(std::string_view text) {
@@ -276,7 +330,7 @@ EventLoop *g_running = nullptr;
 void on_signal(int) { if (g_running) g_running->stop(); } // stop() is signal-safe
 } // namespace
 
-void detail::run_impl(const Options &options, LoopHandler handler) {
+void detail::run_impl(const Options &options, Handler handler) {
     EventLoop loop;
     TcpListener listener(loop, options.host, options.port);
     g_running = &loop;
@@ -285,7 +339,7 @@ void detail::run_impl(const Options &options, LoopHandler handler) {
     sigemptyset(&action.sa_mask);
     sigaction(SIGINT, &action, &old_int);
     sigaction(SIGTERM, &action, &old_term);
-    loop.spawn(serve(loop, listener, [&loop, handler = std::move(handler)](const Request &request) { return handler(loop, request); }, options.timeouts, options.limits));
+    loop.spawn(serve(loop, listener, std::move(handler), options.timeouts, options.limits));
     loop.run();
     sigaction(SIGINT, &old_int, nullptr);
     sigaction(SIGTERM, &old_term, nullptr);

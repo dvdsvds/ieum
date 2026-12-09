@@ -41,7 +41,7 @@ template <class Stream> Task<> exchange(Stream &stream, const Handler &handler, 
         Head head = end == std::string::npos || end + 4 > max_head_size ? failed(431) : parse_head(std::string_view(buffer).substr(0, end + 4));
         if (head.error) { co_await send(stream, serialize({.status = head.error}, false, false), limits.write); co_return; }
         buffer.erase(0, end + 4);
-        const auto expect = head.request.header("expect");
+        const auto expect = head.request.header_view("expect");
         const bool body_pending = head.chunked ? buffer.empty() : buffer.size() < head.content_length;
         if (head.request.minor_version == 1 && expect && iequals(*expect, "100-continue") && body_pending) co_await send(stream, "HTTP/1.1 100 Continue\r\n\r\n", limits.write);
         const auto body_deadline = Clock::now() + limits.body;
@@ -58,11 +58,12 @@ template <class Stream> Task<> exchange(Stream &stream, const Handler &handler, 
             buffer.erase(0, head.content_length);
         }
 
+        const bool head_only = head.request.method == "HEAD"; // the handler may move the request away
         Response response;
-        try { response = co_await handler(head.request); }
+        try { response = co_await handler(std::move(head.request)); }
         catch (...) { response = {.status = 500}; head.keep_alive = false; }
         if (!valid(response)) { response = {.status = 500}; head.keep_alive = false; }
-        co_await send(stream, serialize(response, head.keep_alive, head.request.method == "HEAD"), limits.write);
+        co_await send(stream, serialize(response, head.keep_alive, head_only), limits.write);
         if (!head.keep_alive) co_return;
     }
 }

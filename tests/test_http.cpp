@@ -383,22 +383,29 @@ void test_response_helpers() {
     const auto r = http::Response::redirect("/x");
     CHECK(r.status == 302 && r.headers[0].name == "Location" && r.headers[0].value == "/x" && r.body.empty());
     CHECK(make_request("GET", "/a/b?x=1").path() == "/a/b");
+    const auto q = make_request("GET", "/s?name=a%20b&flag&plus=1+2&empty=&bad=%zz&n=%41");
+    CHECK(q.query("name") == "a b" && q.has_query("flag") && q.query("flag") == "" && q.query("plus") == "1 2");
+    CHECK(q.query("empty", "x") == "" && q.query("missing", "dflt") == "dflt" && !q.has_query("missing") && q.query("bad") == "%zz" && q.query("n") == "A");
+    CHECK(!make_request("GET", "/s").has_query("a") && make_request("GET", "/s?").query("a", "d") == "d");
+    CHECK(http::url_decode("a%2Fb+c") == "a/b+c" && http::url_decode("a+b", true) == "a b" && http::url_decode("%4") == "%4" && http::url_decode("%") == "%");
+    const auto parsed = http::parse_head("GET / HTTP/1.1\r\nHost: x\r\nX-A: 1\r\n\r\n");
+    CHECK(parsed.request.header("x-a") == "1" && parsed.request.header("none", "d") == "d" && parsed.request.has_header("HOST") && !parsed.request.has_header("y"));
 }
 
 void test_router() {
     http::Router router;
     router.get("/", [](const http::Request &) { return http::Response::text("root"); })
-        .get("/users/:id", [](const http::Request &r) { return http::Response::text("user " + std::string(*r.param("id"))); })
+        .get("/users/:id", [](http::Request r) { return http::Response::text("user " + r.param("id")); })
         .post("/users/:id", [](const http::Request &) { return http::Response::text("posted"); })
-        .get("/slow", [](EventLoop &loop, const http::Request &) -> Task<http::Response> {
-            co_await loop.sleep_for(std::chrono::milliseconds(5));
+        .get("/slow", [](http::Request) -> Task<http::Response> {
+            co_await itda::sleep_for(std::chrono::milliseconds(5));
             co_return http::Response::text("slow");
         })
-        .get("/a/:x/b/:y", [](const http::Request &r) { return http::Response::text(std::string(*r.param("x")) + "," + std::string(*r.param("y"))); });
+        .get("/a/:x/b/:y", [](const http::Request &r) { return http::Response::text(r.param("x") + "," + r.param("y")); });
     CHECK_THROWS(router.get("nope", [](const http::Request &) { return http::Response{}; }));
     EventLoop loop;
     loop.spawn([](EventLoop &loop, const http::Router &router) -> Task<> {
-        auto call = [&](const char *method, const char *target) -> Task<http::Response> { co_return co_await router(loop, make_request(method, target)); };
+        auto call = [&](const char *method, const char *target) -> Task<http::Response> { co_return co_await router(make_request(method, target)); };
         CHECK((co_await call("GET", "/")).body == "root");
         CHECK((co_await call("GET", "/?q=1")).body == "root");
         CHECK((co_await call("GET", "/users/42?x=1")).body == "user 42");
@@ -416,10 +423,101 @@ void test_router() {
     loop.run();
 }
 
+// Accepts one connection, reads the request and sends the canned reply (or stays silent when it is empty).
+Task<> canned(TcpListener &listener, std::string reply) {
+    auto stream = co_await listener.accept();
+    std::array<std::byte, 4096> buffer;
+    co_await stream.read_some(buffer);
+    if (reply.empty()) co_await sleep_for(std::chrono::milliseconds(400));
+    else co_await stream.write_all(std::as_bytes(std::span(reply)));
+}
+
+template <class Exception> Task<bool> throws(Task<http::Response> task) {
+    try { co_await std::move(task); }
+    catch (const Exception &) { co_return true; }
+    catch (...) {}
+    co_return false;
+}
+
+Task<> client_checks(EventLoop &loop, std::string base, std::vector<std::string> urls, std::uint16_t refused_port) {
+    http::ClientOptions with_header;
+    with_header.headers.push_back({"X-Test", "yes"});
+    http::ClientOptions quick;
+    quick.timeout = std::chrono::milliseconds(100);
+    http::ClientOptions host_header;
+    host_header.headers.push_back({"Host", "evil"});
+    http::ClientOptions injected;
+    injected.headers.push_back({"X-A", "1\r\nEvil: 1"});
+    const std::string refused = "http://127.0.0.1:" + std::to_string(refused_port) + "/";
+
+    const auto got = co_await http::get(base + "/a/b?x=1", with_header);
+    CHECK(got.status == 200 && got.body == "GET /a/b?x=1 []" && got.header("x-seen") == "yes");
+    const auto posted = co_await http::post(base + "/p", "hello");
+    CHECK(posted.body == "POST /p [hello]");
+    const auto query_only = co_await http::get(base + "?q=1");
+    CHECK(query_only.body == "GET /?q=1 []");
+    const auto head = co_await http::fetch("HEAD", base + "/h");
+    CHECK(head.body.empty());
+    const auto chunked = co_await http::get(urls[0]);
+    CHECK(chunked.body == "abcdefg");
+    const auto closed = co_await http::get(urls[1]);
+    CHECK(closed.body == "all of it" && closed.header("X-A") == "1");
+    const auto skipped = co_await http::get(urls[2]);
+    CHECK(skipped.status == 201 && skipped.body == "ok");
+    CHECK(co_await throws<std::runtime_error>(http::get(urls[3])));
+    CHECK(co_await throws<std::runtime_error>(http::get(urls[4])));
+    CHECK(co_await throws<std::system_error>(http::get(urls[5], quick)));
+    CHECK(co_await throws<std::system_error>(http::get(refused)));
+    CHECK(co_await throws<std::invalid_argument>(http::get("https://example.com/")));
+    CHECK(co_await throws<std::invalid_argument>(http::get("ftp://x/")));
+    CHECK(co_await throws<std::invalid_argument>(http::get("http://h:99999/")));
+    CHECK(co_await throws<std::invalid_argument>(http::get(base, host_header)));
+    CHECK(co_await throws<std::invalid_argument>(http::get(base, injected)));
+    CHECK(co_await throws<std::invalid_argument>(http::fetch("GE T", base)));
+    loop.stop();
+}
+
+void test_block_on() {
+    CHECK(block_on([]() -> Task<int> { co_await sleep_for(std::chrono::milliseconds(5)); co_return 42; }()) == 42);
+    int ran = 0;
+    block_on([](int &ran) -> Task<> { co_await sleep_for(std::chrono::milliseconds(1)); ++ran; }(ran));
+    CHECK(ran == 1);
+    CHECK_THROWS(block_on([]() -> Task<int> { co_await sleep_for(std::chrono::milliseconds(1)); throw std::runtime_error("boom"); }()));
+    CHECK_THROWS(EventLoop::current());
+}
+
+void test_client() {
+    EventLoop loop;
+    TcpListener server(loop, "127.0.0.1", 0);
+    loop.spawn(http::serve(loop, server, [](http::Request r) -> Task<http::Response> {
+        co_return http::Response{.headers = {{"X-Seen", r.header("x-test")}}, .body = r.method + " " + r.target + " [" + r.body + "]"};
+    }));
+    std::vector<std::unique_ptr<TcpListener>> fakes;
+    auto fake = [&](std::string reply) {
+        fakes.push_back(std::make_unique<TcpListener>(loop, "127.0.0.1", 0));
+        loop.spawn(canned(*fakes.back(), std::move(reply)));
+        return "http://127.0.0.1:" + std::to_string(fakes.back()->port()) + "/";
+    };
+    const std::string base = "http://127.0.0.1:" + std::to_string(server.port());
+    const auto chunked = fake("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n4\r\ndefg\r\n0\r\n\r\n");
+    const auto until_close = fake("HTTP/1.1 200 OK\r\nX-A: 1\r\n\r\nall of it");
+    const auto interim = fake("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\nok");
+    const auto bad = fake("garbage\r\n\r\n");
+    const auto short_body = fake("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc");
+    const auto silent = fake("");
+    std::uint16_t refused_port;
+    { TcpListener closed(loop, "127.0.0.1", 0); refused_port = closed.port(); }
+    std::vector<std::string> urls{chunked, until_close, interim, bad, short_body, silent};
+    loop.spawn(client_checks(loop, base, std::move(urls), refused_port));
+    loop.run();
+}
+
 int main() {
     test_parser();
     test_response_helpers();
     test_router();
+    test_block_on();
+    test_client();
     test_parser_mutations();
     test_chunked_decoder();
     test_chunked_decoder_mutations();

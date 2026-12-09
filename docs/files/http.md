@@ -7,9 +7,9 @@ HTTP/1.0, 1.1 서버입니다. 사용법은 [usage/04](../usage/04-http-server.m
 | 이름 | 설명 |
 |---|---|
 | `max_head_size`, `max_body_size` | 8 KiB, 1 MiB |
-| `Header`, `Request`, `Response` | 요청과 응답. `Request::header(name)`은 대소문자 무시, 첫 값 |
+| `Header`, `Request`, `Response` | 요청과 응답. `Request::header/param/query(name, 기본값)`는 `std::string` 복사본을 돌려주고, 고급용 `header_view`, `path_view`만 `string_view`입니다 |
 | `Head` | `parse_head` 결과. `error`(0이면 성공, 아니면 응답할 상태 코드), `request`, `content_length`, `chunked`, `keep_alive` |
-| `Handler` | `std::function<Task<Response>(const Request &)>` |
+| `Handler` | `std::function<Task<Response>(Request &&)>`. 서버가 `std::move(head.request)`를 넘기므로 값으로 받는 핸들러는 이동 한 번, `const Request &`로 받는 핸들러는 서버가 든 요청을 그대로 참조 |
 | `Timeouts` | `idle` 60초, `header` 10초, `body` 30초, `write` 30초, `handshake` 10초 (TLS 전용) |
 | `Limits` | `max_connections`(0 = 자동), `accept_backoff`(50ms) |
 | `ChunkedDecoder` | chunked 본문 증분 해석기 |
@@ -91,7 +91,7 @@ HTTP/1.0, 1.1 서버입니다. 사용법은 [usage/04](../usage/04-http-server.m
 
 `run(options, handler)`는 `detail::run_impl`을 부르는 템플릿입니다.
 
-- `detail::adapt`가 사용자 핸들러를 `LoopHandler`로 바꿉니다. `f(loop, request)`가 호출되면 그것을, 아니면 `f(request)`를 부르고, 결과가 `Response`이면 `detail::ready`(바로 `co_return`하는 코루틴)로 `Task<Response>`에 감쌉니다.
+- `detail::adapt`가 사용자 핸들러를 `Handler`로 바꿉니다. `f(EventLoop &, Request)`가 호출 가능하면 `EventLoop::current()`를 넘기고, 아니면 `f(Request &&)`를 부릅니다. 결과가 `Response`이면 `Task<Response>::ready`로 감쌉니다.
 - `run_impl`은 `EventLoop`와 `TcpListener`를 만들고, `sigaction`으로 SIGINT/SIGTERM에 `loop.stop()`을 거는 핸들러를 설치하고(`stop`은 시그널에서 불러도 안전), `serve`를 `spawn`한 뒤 `run()`합니다. 리턴하기 전에 원래 시그널 처리를 복원합니다.
 - 현재 루프를 가리키는 전역(`g_running`) 하나를 쓰므로 `run`은 동시에 하나만 돌 수 있습니다.
 - 기본 `host`를 `127.0.0.1`로 둔 것은 실수로 외부에 노출하지 않게 하기 위해서입니다.
@@ -100,10 +100,50 @@ HTTP/1.0, 1.1 서버입니다. 사용법은 [usage/04](../usage/04-http-server.m
 ## Response 헬퍼와 Router
 
 - `Response::text/html/json/redirect`는 정적 함수입니다. `make`(private)가 `Content-Type` 하나가 든 `Response`를 만듭니다. private 정적 함수만 있어서 `Response`는 여전히 집합체이고 `Response{.status = ...}` 지정 초기화가 됩니다.
-- `Router`는 경로(`/`로 나눈 구간 목록)와 `LoopHandler`를 등록 순서대로 보관하고, 요청마다 순서대로 훑어 처음 맞는 경로를 씁니다. 구간은 빈 구간도 구간으로 세므로 `/users/`는 `/users/:id`에 맞지 않습니다.
-- 경로 매개변수가 없으면 요청을 그대로 넘기고, 있으면 `Request`를 복사해 `params`를 채운 뒤 넘깁니다 (복사본은 `operator()` 코루틴 프레임에 있어 핸들러가 끝날 때까지 삽니다. 본문이 크면 복사 비용이 듭니다).
+- `Router`는 경로(`/`로 나눈 구간 목록, 패턴 문자열, 매개변수 유무)와 `Handler`를 등록 순서대로 보관하고, 요청마다 순서대로 훑어 처음 맞는 경로를 씁니다. 구간은 빈 구간도 구간으로 세므로 `/users/`는 `/users/:id`에 맞지 않습니다.
+- 경로 매개변수가 있는 패턴에 맞으면 같은 요청의 `params`를 채우고 그대로 핸들러에 넘깁니다 (복사하지 않음). 요청은 서버(`exchange`)가 핸들러 작업이 끝날 때까지 들고 있습니다.
 - 메서드가 틀리면 맞은 경로들의 메서드를 모아 `405`의 `Allow`로 보냅니다. 어느 경로에도 안 맞으면 404. `HEAD`는 `GET` 경로에 맞춥니다.
 - 패턴이 `/`로 시작하지 않으면 등록할 때 `std::invalid_argument`를 던집니다.
+
+## 참조 없는 API와 성능
+
+사용자에게 보이는 겉면에서 참조, 포인터, `string_view`를 없애되 복사를 늘리지 않도록 아래처럼 만들었습니다.
+
+| 부분 | 방식 |
+|---|---|
+| 핸들러 호출 | `exchange`가 `handler(std::move(head.request))`를 부릅니다. `Handler`가 `Request &&`를 받는 이유는, `std::function<R(Request)>`로 했다면 `const Request &`를 받는 코루틴 핸들러가 `std::function` 호출 프레임의 임시 객체를 참조해 댕글링이 되기 때문입니다. `Request &&`는 서버가 든 요청에 그대로 묶이고 값으로 받는 핸들러는 이동합니다 |
+| 이동 뒤 사용 | 핸들러가 요청을 가져갈 수 있어서 호출 전에 `head_only`(HEAD 여부)를 따로 저장합니다. `keep_alive`는 `Head`에 남아 있습니다 |
+| 동기 핸들러 | `adapt`가 `Task<Response>::ready(...)`로 감쌉니다. 코루틴 프레임을 할당하지 않는 이미 끝난 `Task`입니다 (처음에는 `co_return`만 하는 코루틴으로 감쌌다가 요청마다 할당이 생겨서 바꿨습니다) |
+| Router | `operator()(Request &&)`는 코루틴이 아니라 일반 함수입니다. 고정 경로는 전체 문자열 비교, 경로 매개변수가 있는 패턴만 구간으로 나눕니다. 같은 요청을 복사 없이 핸들러에 넘깁니다 |
+| `sleep_for` | `EventLoop::current()`가 thread-local 포인터를 읽습니다 (`run()`과 `spawn()`이 `CurrentGuard`로 설정) |
+| 접근자 | `std::string`을 돌려줍니다. 15자 이하 값은 SSO라 할당이 없습니다 |
+
+### 성능을 직접 쟀습니다
+
+같은 컴퓨터(vCPU 6개)에서 `wrk -t4 -c64`(서버는 `taskset -c 0`, 부하는 `1-4`), 2초 준비 후 5초 측정, 서버마다 3회씩 두 라운드(총 6개 값)입니다. 응답은 `hello, world\n` 한 가지입니다. 이것은 `bench/run.py`의 전체 비교가 아니라 이 변경을 위한 간단한 전후 비교입니다.
+
+| 서버 | 중앙값 (req/s) | 기준선 대비 |
+|---|---|---|
+| 기준선: 변경 전 코드, `const Request &` 코루틴 핸들러 + `serve` | 110.0k | |
+| 새 코드, `Request`를 값으로 받는 `http::run` | 109.7k | -0.3% |
+| 새 코드, `Router` (고정 경로) | 109.4k | -0.5% |
+
+- 같은 구성도 실행마다 104k~117k로 ±4% 흔들려서 위 차이는 **측정 편차 안**입니다. "더 빨라졌다"가 아니라 "눈에 띄는 손실이 없다"로 읽어야 합니다.
+- 처음 구현에서는 `Router`가 약 5~8% 느렸습니다(요청마다 코루틴 프레임 할당, 경로를 매번 벡터로 분리). `Task::ready`와 비코루틴 `operator()`, 고정 경로 문자열 비교로 고쳐 위 표가 되었습니다. 동기 핸들러를 `co_return`만 하는 코루틴으로 감싸는 방식도 같은 이유로 버렸습니다.
+- 경로 매개변수가 있는 패턴, 헤더 접근자(`std::string` 복사), 클라이언트는 이 측정에 포함하지 않았습니다.
+
+## HTTP 클라이언트 (`src/http_client.cpp`)
+
+`fetch(method, url, body, options)` 하나가 모든 일을 하는 코루틴이고 `get`, `post`는 얇은 감싸기입니다. 매개변수를 모두 값으로 받아서 코루틴 프레임이 소유합니다.
+
+1. `parse_url`: `http://`만 받고(https는 `std::invalid_argument`), `host[:port]`, 경로와 쿼리를 나눕니다. 포트는 1~65535, `@`, `[`, `]`와 제어 문자가 있으면 거부합니다. `#` 뒤는 버립니다.
+2. 메서드(토큰 문자)와 사용자 헤더(이름과 값에 CR/LF/NUL 금지, `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`은 금지)를 검사합니다.
+3. 요청을 만듭니다: `Host`, `Connection: close`, 사용자 헤더, 본문이 있거나 `POST`/`PUT`/`PATCH`이면 `Content-Length`.
+4. `connect(host, port, deadline)`으로 접속하고 `write_all`로 보냅니다. **마감(`timeout`)은 하나**를 만들어 접속, 전송, 수신 모두에 씁니다.
+5. 응답 머리를 `"\r\n\r\n"`까지 읽고(8 KiB 초과는 오류) `parse_response_head`로 해석합니다. 100번대(101 제외)는 건너뛰고 다음 머리를 읽습니다.
+6. 본문: `HEAD`, 204, 304, 1xx는 없음. `Transfer-Encoding`이 있으면 `chunked`만 허용하고 서버와 같은 `ChunkedDecoder`로 해석. `Content-Length`가 있으면 그만큼(중복은 값이 같을 때만 허용, `max_body_size` 초과는 오류). 둘 다 없으면 연결이 닫힐 때까지 읽되 `max_body_size`를 넘으면 오류.
+
+연결 재사용, 리다이렉트, 압축, https, IPv6는 없습니다.
 
 ## 설계 메모
 

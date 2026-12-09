@@ -32,7 +32,8 @@ loop.run();                     // 기다리는 일이 없거나 stop()이 호�
 | `spawn(Task<>)` | 작업을 **즉시** 첫 대기 지점까지 실행하고, 끝날 때까지 루프가 소유합니다. 반환값이 없는 `Task<>`만 받습니다 |
 | `run()` | 이벤트를 처리하며 돕니다. `stop()`이 호출되거나, 기다리는 입출력과 `sleep_for`가 모두 없으면 반환합니다 |
 | `stop()` | `run()`을 끝내라고 요청합니다. **다른 스레드와 시그널 핸들러에서 호출해도 안전합니다** |
-| `sleep_for(ms)` | `co_await loop.sleep_for(std::chrono::milliseconds(200))`. fd를 쓰지 않는 대기입니다 |
+| `sleep_for(ms)` | `co_await loop.sleep_for(std::chrono::milliseconds(200))`. fd를 쓰지 않는 대기입니다. 루프를 들고 있지 않아도 `co_await itda::sleep_for(...)`를 쓸 수 있습니다 (아래) |
+| `EventLoop::current()` | 이 스레드에서 돌고 있는(또는 `spawn` 중인) 루프. 없으면 `std::logic_error` |
 | `readable(fd, 마감)`, `writable(fd, 마감)` | 직접 만든 fd를 기다릴 때 씁니다. 준비되면 `true`, 마감이 지나면 `false`입니다 |
 | `forget(fd)` | 직접 만든 fd를 닫기 **전에** 호출합니다 (`TcpStream`은 알아서 합니다) |
 
@@ -46,11 +47,22 @@ loop.run();                     // 기다리는 일이 없거나 stop()이 호�
 ### 작업 안에서 기다리기
 
 ```cpp
-itda::Task<> nap(itda::EventLoop &loop) {
-    co_await loop.sleep_for(std::chrono::milliseconds(200));
+itda::Task<> nap() {
+    co_await itda::sleep_for(std::chrono::milliseconds(200));
     // 200ms 뒤에 이어서 실행됩니다. 그동안 다른 연결은 계속 처리됩니다
 }
 ```
+
+`itda::sleep_for`는 지금 이 스레드에서 도는 루프를 알아서 찾습니다(스레드마다 하나, 루프 밖에서 부르면 `std::logic_error`). 루프를 직접 들고 있다면 `loop.sleep_for(...)`도 같습니다.
+
+### 코루틴을 `main`에서 바로 실행: `block_on`
+
+```cpp
+auto response = itda::block_on(itda::http::get("http://127.0.0.1:8080/"));   // 끝날 때까지 이 스레드를 막음
+itda::block_on(nap());                                                        // Task<>도 됩니다
+```
+
+`block_on(Task<T>)`는 새 루프를 만들어 작업이 끝날 때까지 돌리고 결과를 돌려줍니다. 작업이 던진 예외는 그대로 다시 던집니다. 스크립트나 `main`에서 한 번 쓰기에 좋고, 서버처럼 여러 일을 동시에 돌릴 때는 `spawn`과 `run`을 쓰세요.
 
 `std::this_thread::sleep_for`는 **쓰면 안 됩니다.** 한 스레드가 모든 연결을 처리하므로 모든 연결이 멈춥니다.
 

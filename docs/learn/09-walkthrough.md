@@ -23,7 +23,7 @@
 11. `session` → `exchange`가 `buffer`가 비었으니 `fill(..., idle 마감)`을 부르고, `read_some`이 `drained_`가 거짓이라 바로 `recv`를 시도합니다. 아직 요청 바이트가 도착하지 않았다면 `EAGAIN`, `drained_ = true`로 두고 `readable`을 기다립니다 (curl은 연결 직후 바로 보내므로 이미 와 있을 수도 있습니다).
 12. 요청이 오면 `recv`가 `GET / HTTP/1.1\r\nHost: ...\r\n\r\n`을 읽습니다. 버퍼(4096바이트)보다 적게 읽었으므로 `drained_ = true`.
 13. `exchange`가 `"\r\n\r\n"`을 찾고, `parse_head`가 요청 줄과 헤더를 `Head`로 해석합니다. 본문이 없으므로(`content_length == 0`, chunked 아님) 바로 다음으로 갑니다.
-14. `handler(head.request)`를 `co_await`합니다. 핸들러가 `Response`를 `co_return`합니다 (`/`이면 200, 아니면 404).
+14. `handler(std::move(head.request))`를 `co_await`합니다. 핸들러가 `Response`를 `co_return`합니다 (`/`이면 200, 아니면 404).
 15. `valid(response)`로 응답을 검사하고 `serialize`가 문자열로 만듭니다: 상태 줄, 헤더, `Content-Length`, `Connection: keep-alive`, 빈 줄, 본문.
 16. `send` → `write_all`이 `send(MSG_NOSIGNAL)`로 보냅니다. 작은 응답이라 한 번에 전부 나갑니다 (송신 버퍼가 차면 `EAGAIN`이 나고 `writable`을 기다림).
 17. keep-alive이므로 반복문 맨 위로 돌아가 다음 요청의 첫 바이트를 기다립니다 (`idle` 마감 60초).

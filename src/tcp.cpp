@@ -1,9 +1,11 @@
 #include "itda/tcp.hpp"
 #include <arpa/inet.h>
 #include <cerrno>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <stdexcept>
 #include <sys/socket.h>
+#include <string>
 #include <system_error>
 #include <unistd.h>
 
@@ -43,6 +45,29 @@ void TcpStream::close() noexcept {
     if (fd_ < 0) return;
     loop_->forget(fd_);
     ::close(std::exchange(fd_, -1));
+}
+
+Task<TcpStream> connect(EventLoop &loop, std::string host, std::uint16_t port, Deadline deadline) {
+    addrinfo hints{};
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo *found = nullptr;
+    const int code = ::getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &found);
+    if (code != 0 || !found) throw std::runtime_error("itda: cannot resolve " + host + ": " + ::gai_strerror(code));
+    sockaddr_in addr = *reinterpret_cast<const sockaddr_in *>(found->ai_addr);
+    ::freeaddrinfo(found);
+    const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0) fail("socket");
+    TcpStream stream{loop, fd}; // closes the fd if anything below throws
+    if (::connect(fd, reinterpret_cast<const sockaddr *>(&addr), sizeof addr) < 0) {
+        if (errno != EINPROGRESS && errno != EINTR) fail("connect");
+        if (!co_await loop.writable(fd, deadline)) timed_out("connect");
+        int error = 0;
+        socklen_t length = sizeof error;
+        if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) < 0) fail("getsockopt");
+        if (error) throw std::system_error(error, std::system_category(), "connect");
+    }
+    co_return std::move(stream);
 }
 
 TcpListener::TcpListener(EventLoop &loop, const std::string &host, std::uint16_t port, int backlog) : loop_(&loop) {

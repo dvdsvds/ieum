@@ -10,7 +10,13 @@ int main() {
 }
 ```
 
-HTTP 서버는 이 정도면 됩니다 ([http_server.cpp](examples/http_server.cpp)). 코루틴으로 TCP를 직접 다루는 낮은 수준 API도 있습니다.
+HTTP 서버는 이 정도면 됩니다 ([http_server.cpp](examples/http_server.cpp)). 요청은 값으로 받고, 헤더와 쿼리는 `std::string`으로 읽으므로 참조나 포인터를 다룰 일이 없습니다. 클라이언트도 한 줄입니다.
+
+```cpp
+auto response = itda::block_on(itda::http::get("http://127.0.0.1:8080/"));
+```
+
+코루틴으로 TCP를 직접 다루는 낮은 수준 API도 있습니다.
 
 ```cpp
 itda::Task<> session(itda::TcpStream stream) {
@@ -32,12 +38,13 @@ ctest --test-dir build --output-on-failure
 ./build/echo_server        # 127.0.0.1:9000
 ./build/http_server        # http://127.0.0.1:8080 (http::run 한 줄 진입점)
 ./build/http_run_async     # http://0.0.0.0:8082 (코루틴 핸들러)
+./build/http_client http://127.0.0.1:8080/   # HTTP 클라이언트
 ./build/http_router        # http://127.0.0.1:8081 (라우팅, 제한, Ctrl-C 종료)
 ./build/tcp_line_server    # 127.0.0.1:9001 (마감 시각, 줄 단위)
 ./build/https_server cert.pem key.pem   # https://127.0.0.1:8443 (-DITDA_TLS=ON 필요)
 ```
 
-내 프로젝트에서 쓰는 방법은 [사용법](docs/usage/README.md)에 있습니다 (CMake `add_subdirectory` 또는 `g++`로 소스 직접 컴파일).
+내 프로젝트에서 쓰는 방법은 [사용법](docs/usage/README.md)에 있습니다. `cmake --install` 뒤 `find_package(itda)`, `add_subdirectory`/`FetchContent`, `g++`로 소스 직접 컴파일 중에서 고르면 되고, 소스에서는 `#include "itda/itda.hpp"` 하나면 됩니다.
 
 ## 로드맵
 
@@ -45,6 +52,9 @@ ctest --test-dir build --output-on-failure
 - [x] HTTP/1.1 서버 (keep-alive, pipelining, chunked 요청)
 - [x] 벤치마크 ([방법과 결과](docs/benchmarks/README.md))
 - [x] 한 줄 진입점 `http::run`
+- [x] 참조와 포인터 없는 API (값으로 받는 핸들러, `sleep_for`, `std::string` 접근자), 쿼리 문자열
+- [x] `connect`, http:// 클라이언트, `block_on`
+- [x] 통합 헤더 `itda/itda.hpp`, `cmake --install`과 `find_package(itda)`
 - [x] `http::Router` (경로 매개변수, 405/404)와 `Response::text/html/json/redirect` 헬퍼
 - [x] TLS 서버 (OpenSSL, 선택 모듈 `-DITDA_TLS=ON`)
 - [ ] TLS 확장: SNI, ALPN, 클라이언트 인증서, kTLS
@@ -53,7 +63,7 @@ ctest --test-dir build --output-on-failure
 
 ## 현재 한계
 
-- IPv4 서버만 지원 (클라이언트 `connect` 없음)
+- IPv4만 지원. 클라이언트는 http://만 지원하고 연결 재사용, 리다이렉트, https가 없음. 이름 조회가 루프를 막음
 - 작업 취소 없음, 핸들러 실행 시간은 제한하지 않음
 - 단일 스레드
 - 핸들러 실행 시간 제한이 없으므로 인터넷에 직접 노출하지 말 것 (리버스 프록시 뒤에서 사용). TLS는 선택 모듈이며 SNI, ALPN, 클라이언트 인증서는 아직 없음
