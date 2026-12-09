@@ -30,12 +30,21 @@ public:
         bool await_resume() const noexcept { return !timed_out; } // false means the deadline passed
     };
 
+    struct SleepAwaiter {
+        EventLoop &loop;
+        Deadline deadline;
+        bool await_ready() const noexcept { return false; }
+        void await_suspend(std::coroutine_handle<> h) { loop.sleepers_.emplace(deadline, h); }
+        void await_resume() const noexcept {}
+    };
+
     EventLoop();
     ~EventLoop();
     EventLoop(const EventLoop &) = delete;
     EventLoop &operator=(const EventLoop &) = delete;
 
     IoAwaiter readable(int fd, Deadline deadline = no_deadline) noexcept { return {*this, fd, Event::read, deadline}; }
+    SleepAwaiter sleep_for(std::chrono::milliseconds duration) noexcept { return {*this, Clock::now() + duration}; } // needs no fd
     IoAwaiter writable(int fd, Deadline deadline = no_deadline) noexcept { return {*this, fd, Event::write, deadline}; }
 
     void spawn(Task<> task); // starts the task now and owns it until it finishes
@@ -48,7 +57,8 @@ private:
     using Timers = std::multimap<Deadline, IoAwaiter *>;
     struct Slot {
         IoAwaiter *waiter = nullptr;
-        Timers::iterator timer{}; // valid only when the waiter has a deadline
+        Timers::iterator timer{}; // valid only when timed
+        bool timed = false; // kept here because the awaiter may already be destroyed when the slot is released
     };
     struct Watch {
         Slot reader, writer;
@@ -70,6 +80,7 @@ private:
     std::atomic<bool> stopped_{false};
     std::unordered_map<int, Watch> watches_;
     Timers timers_;
+    std::multimap<Deadline, std::coroutine_handle<>> sleepers_;
     std::size_t pending_ = 0;
     std::unordered_set<void *> roots_;
 };

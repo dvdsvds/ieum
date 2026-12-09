@@ -48,7 +48,12 @@ struct Timeouts {
     std::chrono::milliseconds write{30'000};  // whole response
 };
 
+struct Limits {
+    std::size_t max_connections = 0; // 0 means RLIMIT_NOFILE minus a reserve; extra connections get 503 and are closed
+    std::chrono::milliseconds accept_backoff{50}; // pause after accept fails for lack of fds or memory
+};
+
 // Accepts connections until the loop stops.
-Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts = {});
+Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts = {}, Limits limits = {});
 
 } // namespace itda::http

@@ -66,7 +66,8 @@ void EventLoop::watch(IoAwaiter &waiter) {
     Watch &w = watches_[waiter.fd];
     Slot &slot = waiter.event == Event::read ? w.reader : w.writer;
     if (slot.waiter) throw std::logic_error("itda: fd already awaited for this event");
-    if (waiter.deadline != no_deadline) slot.timer = timers_.emplace(waiter.deadline, &waiter);
+    slot.timed = waiter.deadline != no_deadline;
+    if (slot.timed) slot.timer = timers_.emplace(waiter.deadline, &waiter);
     slot.waiter = &waiter;
     ++pending_;
     if (!w.registered) {
@@ -79,7 +80,7 @@ void EventLoop::watch(IoAwaiter &waiter) {
 EventLoop::IoAwaiter *EventLoop::release(Slot &slot) noexcept {
     IoAwaiter *waiter = std::exchange(slot.waiter, nullptr);
     if (!waiter) return nullptr;
-    if (waiter->deadline != no_deadline) timers_.erase(slot.timer);
+    if (std::exchange(slot.timed, false)) timers_.erase(slot.timer);
     --pending_;
     return waiter;
 }
@@ -101,8 +102,9 @@ void EventLoop::forget(int fd) noexcept {
 }
 
 int EventLoop::next_timeout() const noexcept {
-    if (timers_.empty()) return -1;
-    const auto left = std::chrono::ceil<std::chrono::milliseconds>(timers_.begin()->first - Clock::now()).count();
+    if (timers_.empty() && sleepers_.empty()) return -1;
+    const auto first = std::min(timers_.empty() ? no_deadline : timers_.begin()->first, sleepers_.empty() ? no_deadline : sleepers_.begin()->first);
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(first - Clock::now()).count();
     return static_cast<int>(std::clamp<decltype(left)>(left, 0, INT_MAX));
 }
 
@@ -115,6 +117,11 @@ void EventLoop::expire() {
         waiter->timed_out = true;
         waiter->handle.resume();
     }
+    while (!sleepers_.empty() && sleepers_.begin()->first <= now) {
+        const auto handle = sleepers_.begin()->second;
+        sleepers_.erase(sleepers_.begin());
+        handle.resume();
+    }
 }
 
 void EventLoop::stop() noexcept {
@@ -125,7 +132,7 @@ void EventLoop::stop() noexcept {
 
 void EventLoop::run() {
     std::array<epoll_event, 64> events;
-    while (!stopped_ && pending_ > 0) {
+    while (!stopped_ && (pending_ > 0 || !sleepers_.empty())) {
         const int count = ::epoll_wait(epoll_fd_, events.data(), static_cast<int>(events.size()), next_timeout());
         if (count < 0 && errno != EINTR) fail("epoll_wait");
         for (int i = 0; i < count; ++i) {

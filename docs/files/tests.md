@@ -11,3 +11,4 @@
 | `test_stop_with_pending_task` | 다른 스레드의 `stop()`과 대기 중 작업 해제 |
 | `test_bad_address` | 잘못된 주소에서 예외 |
 | `test_timeout` | 읽기 타임아웃 2회와 쓰기 타임아웃 |
+| `test_sleep` | `sleep_for`가 지정 시간만큼 기다리고 루프가 그동안 끝나지 않는지 |

@@ -3,6 +3,8 @@
 - `TcpListener`: IPv4 주소에서 대기하고 `accept()`로 `TcpStream`을 만듭니다. 포트 0은 빈 포트를 고릅니다.
 - `TcpStream::read_some`: 받은 바이트 수를 반환하며 0은 상대가 연결을 닫았다는 뜻입니다.
 - `TcpStream::write_all`: 전부 보낼 때까지 반복합니다.
+- `TcpStream::send_now`: 기다리지 않고 한 번만 보내며 오류는 무시합니다(503 같은 마지막 응답용).
+- `TcpListener::accept`: 연결 하나에 한정된 오류(`ECONNABORTED`, `EPROTO` 등)는 다시 시도하고, fd 고갈 같은 오류는 예외로 던집니다.
 
 두 함수는 선택적으로 마감 시각(`Deadline`)을 받으며, 기다리는 중에 지나면 `std::errc::timed_out`을 던집니다.
 

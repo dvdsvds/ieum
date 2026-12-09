@@ -12,6 +12,8 @@ namespace itda {
 namespace {
 [[noreturn]] void fail(const char *what) { throw std::system_error(errno, std::system_category(), what); }
 bool would_block() noexcept { return errno == EAGAIN || errno == EWOULDBLOCK; }
+// accept(2) lists these as errors of one pending connection that should be treated like EAGAIN.
+bool retryable_accept_error(int e) noexcept { return e == EINTR || e == ECONNABORTED || e == EPROTO || e == ENETDOWN || e == ENOPROTOOPT || e == EHOSTDOWN || e == ENONET || e == EHOSTUNREACH || e == EOPNOTSUPP || e == ENETUNREACH; }
 [[noreturn]] void timed_out(const char *what) { throw std::system_error(std::make_error_code(std::errc::timed_out), what); }
 } // namespace
 
@@ -34,6 +36,8 @@ Task<> TcpStream::write_all(std::span<const std::byte> data, Deadline deadline) 
         else if (errno != EINTR) fail("send");
     }
 }
+
+void TcpStream::send_now(std::span<const std::byte> data) noexcept { if (fd_ >= 0) (void)::send(fd_, data.data(), data.size(), MSG_NOSIGNAL | MSG_DONTWAIT); }
 
 void TcpStream::close() noexcept {
     if (fd_ < 0) return;
@@ -69,7 +73,7 @@ Task<TcpStream> TcpListener::accept() {
         const int client = ::accept4(fd_, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
         if (client >= 0) co_return TcpStream{*loop_, client};
         if (would_block()) co_await loop_->readable(fd_);
-        else if (errno != EINTR && errno != ECONNABORTED) fail("accept4");
+        else if (!retryable_accept_error(errno)) fail("accept4");
     }
 }
 

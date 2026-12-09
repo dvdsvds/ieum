@@ -185,6 +185,22 @@ void test_timeout() {
     CHECK(done);
 }
 
+Task<> nap(EventLoop &loop, std::chrono::milliseconds duration, int &done) {
+    co_await loop.sleep_for(duration);
+    ++done;
+}
+
+void test_sleep() {
+    using namespace std::chrono_literals;
+    EventLoop loop;
+    int done = 0;
+    const auto start = Clock::now();
+    loop.spawn(nap(loop, 80ms, done));
+    loop.spawn(nap(loop, 20ms, done));
+    loop.run();
+    CHECK(done == 2 && Clock::now() - start >= 80ms && Clock::now() - start < 2s);
+}
+
 void test_bad_address() {
     EventLoop loop;
     bool caught = false;
@@ -200,5 +216,6 @@ int main() {
     test_stop_with_pending_task();
     test_bad_address();
     test_timeout();
+    test_sleep();
     std::puts("all tests passed");
 }

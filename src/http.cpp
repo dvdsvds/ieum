@@ -4,6 +4,7 @@
 #include <charconv>
 #include <memory>
 #include <span>
+#include <sys/resource.h>
 #include <system_error>
 
 namespace itda::http {
@@ -51,6 +52,7 @@ std::string_view reason(int status) noexcept {
     case 413: return "Content Too Large";
     case 431: return "Request Header Fields Too Large";
     case 500: return "Internal Server Error";
+    case 503: return "Service Unavailable";
     case 501: return "Not Implemented";
     case 505: return "HTTP Version Not Supported";
     default: return "Unknown";
@@ -112,9 +114,24 @@ Task<> exchange(TcpStream &stream, const Handler &handler, Timeouts limits) {
     }
 }
 
+struct Shared {
+    Handler handler;
+    Timeouts timeouts;
+    std::size_t active = 0, max_connections = 0;
+};
+
+std::size_t default_max_connections() noexcept {
+    rlimit limit{};
+    if (::getrlimit(RLIMIT_NOFILE, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) return 100'000;
+    return limit.rlim_cur > 64 ? limit.rlim_cur - 32 : 32; // keep a reserve for the listener, files and the loop
+}
+
+bool out_of_resources(const std::error_code &e) noexcept { return e == std::errc::too_many_files_open || e == std::errc::too_many_files_open_in_system || e == std::errc::no_buffer_space || e == std::errc::not_enough_memory; }
+
 // Timeouts and peer resets just end the connection without logging.
-Task<> session(TcpStream stream, std::shared_ptr<const Handler> handler, Timeouts limits) {
-    try { co_await exchange(stream, *handler, limits); } catch (const std::system_error &) {}
+Task<> session(TcpStream stream, std::shared_ptr<Shared> shared) {
+    struct Active { Shared &s; ~Active() { --s.active; } } active{*shared}; // the caller already counted this connection
+    try { co_await exchange(stream, shared->handler, shared->timeouts); } catch (const std::system_error &) {}
 }
 
 } // namespace
@@ -170,9 +187,19 @@ Head parse_head(std::string_view text) {
     return head;
 }
 
-Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts) {
-    const auto shared = std::make_shared<const Handler>(std::move(handler));
-    while (true) loop.spawn(session(co_await listener.accept(), shared, timeouts));
+Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts, Limits limits) {
+    const auto shared = std::make_shared<Shared>(Shared{std::move(handler), timeouts, 0, limits.max_connections ? limits.max_connections : default_max_connections()});
+    static constexpr std::string_view busy = "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+    while (true) {
+        std::optional<TcpStream> stream;
+        bool exhausted = false;
+        try { stream.emplace(co_await listener.accept()); }
+        catch (const std::system_error &e) { if (!out_of_resources(e.code())) throw; exhausted = true; }
+        if (exhausted) { co_await loop.sleep_for(limits.accept_backoff); continue; }
+        if (shared->active >= shared->max_connections) { stream->send_now(std::as_bytes(std::span(busy))); continue; } // the stream closes here
+        ++shared->active;
+        loop.spawn(session(std::move(*stream), shared));
+    }
 }
 
 } // namespace itda::http

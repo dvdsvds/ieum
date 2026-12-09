@@ -4,11 +4,14 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <netinet/in.h>
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
 
@@ -125,6 +128,120 @@ void test_timeouts() {
     client.join();
 }
 
+// Reads one response with a Content-Length body; returns it, or an empty string on EOF or timeout.
+std::string read_response(int fd) {
+    timeval tv{.tv_sec = 5, .tv_usec = 0};
+    ::setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    std::string out;
+    char buffer[1024];
+    while (true) {
+        const auto end = out.find("\r\n\r\n");
+        if (end != std::string::npos) {
+            const auto at = out.find("Content-Length: ");
+            const std::size_t length = at == std::string::npos ? 0 : std::stoul(out.substr(at + 16));
+            if (out.size() >= end + 4 + length) return out;
+        }
+        const ssize_t n = ::recv(fd, buffer, sizeof buffer, 0);
+        if (n <= 0) return out;
+        out.append(buffer, static_cast<std::size_t>(n));
+    }
+}
+
+std::string get(int fd) {
+    const std::string request = "GET /ok HTTP/1.1\r\nHost: x\r\n\r\n";
+    ::send(fd, request.data(), request.size(), MSG_NOSIGNAL);
+    return read_response(fd);
+}
+
+void test_connection_limit() {
+    using namespace std::chrono_literals;
+    EventLoop loop;
+    TcpListener listener(loop, "127.0.0.1", 0);
+    loop.spawn(http::serve(loop, listener, handle, {}, {.max_connections = 2}));
+    std::thread client([&, port = listener.port()] {
+        const int a = open_to(port), b = open_to(port);
+        CHECK(get(a).starts_with("HTTP/1.1 200") && get(b).starts_with("HTTP/1.1 200"));
+        for (int i = 0; i < 2; ++i) {
+            const int extra = open_to(port);
+            const auto busy = read_response(extra);
+            CHECK(busy.starts_with("HTTP/1.1 503") && busy.find("Retry-After: 1") != std::string::npos);
+            ::close(extra);
+        }
+        ::close(a); // a slot frees up once the server notices the close
+        bool served = false;
+        for (int i = 0; i < 50 && !served; ++i) {
+            const int again = open_to(port);
+            served = get(again).starts_with("HTTP/1.1 200");
+            ::close(again);
+            if (!served) std::this_thread::sleep_for(50ms);
+        }
+        CHECK(served);
+        ::close(b);
+        loop.stop();
+    });
+    loop.run();
+    client.join();
+}
+
+// The server runs out of fds while clients in another process keep connecting; it must back off and recover.
+void test_accept_recovers_from_fd_exhaustion() {
+    constexpr int clients = 20, early = 6;
+    EventLoop loop;
+    TcpListener listener(loop, "127.0.0.1", 0);
+    const auto port = listener.port();
+    const pid_t child = ::fork();
+    CHECK(child >= 0);
+    if (child == 0) {
+        auto fail = [](const char *what, int index) { std::fprintf(stderr, "child: %s (connection %d)\n", what, index); ::_exit(1); };
+        std::vector<int> fds;
+        for (int i = 0; i < clients; ++i) fds.push_back(open_to(port));
+        for (int i = 0; i < early; ++i) if (!get(fds[i]).starts_with("HTTP/1.1 200")) fail("early request", i);
+        for (int i = 0; i < early; ++i) ::close(fds[i]); // frees fds in the server
+        for (int i = early; i < clients; ++i) {
+            if (!get(fds[i]).starts_with("HTTP/1.1 200")) fail("request after exhaustion", i);
+            ::close(fds[i]); // keeps the server within its fd limit so waiting connections can be accepted
+        }
+        ::_exit(0);
+    }
+    int status = -1;
+    std::thread waiter([&] { ::waitpid(child, &status, 0); loop.stop(); });
+    loop.spawn(http::serve(loop, listener, handle, {}, {.max_connections = 1000, .accept_backoff = std::chrono::milliseconds(20)}));
+    rlimit original{};
+    ::getrlimit(RLIMIT_NOFILE, &original);
+    std::size_t open_fds = 0;
+    for (const auto &entry : std::filesystem::directory_iterator("/proc/self/fd")) { (void)entry; ++open_fds; }
+    rlimit lowered = original;
+    lowered.rlim_cur = open_fds + 10;
+    CHECK(::setrlimit(RLIMIT_NOFILE, &lowered) == 0);
+    loop.run();
+    ::setrlimit(RLIMIT_NOFILE, &original);
+    waiter.join();
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+// Destroying the loop while sessions wait (with and without deadlines) must not touch freed awaiters.
+void test_destroy_loop_with_waiting_sessions() {
+    using namespace std::chrono_literals;
+    for (const bool with_deadlines : {true, false}) {
+        EventLoop loop;
+        TcpListener listener(loop, "127.0.0.1", 0);
+        const http::Timeouts timeouts = with_deadlines ? http::Timeouts{} : http::Timeouts{.idle = 1'000'000h, .header = 1'000'000h, .body = 1'000'000h, .write = 1'000'000h};
+        loop.spawn(http::serve(loop, listener, handle, timeouts));
+        std::thread client([&, port = listener.port()] {
+            const int idle = open_to(port);
+            const int half = open_to(port);
+            ::send(half, "GET / HTT", 9, MSG_NOSIGNAL);
+            std::this_thread::sleep_for(150ms);
+            loop.stop();
+            std::this_thread::sleep_for(100ms);
+            ::close(idle);
+            ::close(half);
+        });
+        loop.run();
+        client.join();
+    } // the loop is destroyed here with both sessions still waiting
+}
+
 void test_server() {
     EventLoop loop;
     TcpListener listener(loop, "127.0.0.1", 0);
@@ -154,5 +271,8 @@ int main() {
     test_parser_mutations();
     test_server();
     test_timeouts();
+    test_destroy_loop_with_waiting_sessions();
+    test_connection_limit();
+    test_accept_recovers_from_fd_exhaustion();
     std::puts("all http tests passed");
 }
