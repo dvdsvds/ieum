@@ -19,9 +19,13 @@ GCC 13, CMake 3.28, Ubuntu 24.04에서 확인했습니다.
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
-./build/echo_server   # 127.0.0.1:9000
-./build/http_server   # http://127.0.0.1:8080
+./build/echo_server        # 127.0.0.1:9000
+./build/http_server        # http://127.0.0.1:8080
+./build/http_router        # http://127.0.0.1:8081 (라우팅, 제한, Ctrl-C 종료)
+./build/tcp_line_server    # 127.0.0.1:9001 (마감 시각, 줄 단위)
 ```
+
+내 프로젝트에서 쓰는 방법은 [사용법](docs/usage/README.md)에 있습니다 (CMake `add_subdirectory` 또는 `g++`로 소스 직접 컴파일).
 
 ## 로드맵
 
@@ -40,8 +44,8 @@ ctest --test-dir build --output-on-failure
 - 스트리밍 응답 미지원 (응답은 한 번에 메모리에 만들어 보냄)
 - 오류 응답 직후 연결을 닫아, 큰 본문을 보내던 클라이언트는 응답을 못 받을 수 있음
 - 데이터가 계속 준비된 연결은 다른 작업에 실행 기회를 넘기지 않음
-- `accept` 오류(파일 디스크립터 고갈 등)가 나면 해당 accept 작업이 종료됨
+- GCC 13.3에서만 확인함 (CI에 clang이 있으나 아직 실행해 보지 않음)
 
 ## 문서
 
-학습 문서: [docs/learn](docs/learn/README.md) · 파일별 설명: [docs/files](docs/files/README.md) · 기여 방법: [CONTRIBUTING.md](CONTRIBUTING.md) · 라이선스: [MIT](LICENSE)
+사용법: [docs/usage](docs/usage/README.md) · 학습 문서: [docs/learn](docs/learn/README.md) · 파일별 설명: [docs/files](docs/files/README.md) · 기여 방법: [CONTRIBUTING.md](CONTRIBUTING.md) · 라이선스: [MIT](LICENSE)

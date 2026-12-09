@@ -9,4 +9,6 @@
 
 - IPv6 지원
 - `TcpStream`의 비동기 `connect`
-- `accept`의 파일 디스크립터 고갈 처리
+- 쓰기만 닫는 `TcpStream::shutdown`
+- 요청 처리 시간 제한(핸들러 타임아웃)
+- 스트리밍 응답
