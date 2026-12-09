@@ -2,6 +2,7 @@
 
 - [itda 개선 전후 비교](itda-tuning.md)
 - [p99 지연 분석](p99-analysis.md)
+- [TLS 리팩터링 전후 비교](tls-refactor-check.md)
 - [결과](results.md): 비교 대상, 측정 방법, 환경과 버전, 수치 (`bench/run.py`가 생성)
 - `raw/`: 회차별 원본 수치(JSON)
 - [벤치마크 코드 설명](../files/bench.md)
