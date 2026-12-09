@@ -1,0 +1,26 @@
+add_library(ieum___name__ src/__name__.cpp)
+add_library(ieum::__name__ ALIAS ieum___name__)
+set_target_properties(ieum___name__ PROPERTIES EXPORT_NAME __name__)
+target_include_directories(ieum___name__ PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+target_compile_features(ieum___name__ PUBLIC cxx_std_20)
+target_compile_options(ieum___name__ PRIVATE -Wall -Wextra -Wpedantic)
+# Depending on another library: target_link_libraries(ieum___name__ PUBLIC ieum::itda), which makes the dependency visible.
+ieum_register(TARGET ieum___name__ COMPONENT __name__)
+
+if(IEUM_INSTALL)
+  include(GNUInstallDirs)
+  install(TARGETS ieum___name__ EXPORT ieumTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(DIRECTORY include/ieum DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+endif()
+
+if(IEUM_BUILD_EXAMPLES)
+  add_executable(__name___hello examples/hello.cpp)
+  target_link_libraries(__name___hello PRIVATE ieum::__name__)
+endif()
+
+if(IEUM_BUILD_TESTS)
+  add_executable(__name___tests tests/test___name__.cpp)
+  target_link_libraries(__name___tests PRIVATE ieum::__name__)
+  add_test(NAME __name___tests COMMAND __name___tests)
+  set_tests_properties(__name___tests PROPERTIES TIMEOUT 60)
+endif()

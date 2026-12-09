@@ -1,0 +1,9 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+@IEUM_DEPENDENCY_CALLS@
+include("${CMAKE_CURRENT_LIST_DIR}/ieumTargets.cmake")
+
+# find_package(ieum COMPONENTS itda) works for every library that was built and installed
+@IEUM_COMPONENT_VARIABLES@
+check_required_components(ieum)
