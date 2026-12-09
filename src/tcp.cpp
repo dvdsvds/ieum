@@ -1,0 +1,73 @@
+#include "ieum/tcp.hpp"
+#include <arpa/inet.h>
+#include <cerrno>
+#include <netinet/in.h>
+#include <stdexcept>
+#include <sys/socket.h>
+#include <system_error>
+#include <unistd.h>
+
+namespace ieum {
+
+namespace {
+[[noreturn]] void fail(const char *what) { throw std::system_error(errno, std::system_category(), what); }
+bool would_block() noexcept { return errno == EAGAIN || errno == EWOULDBLOCK; }
+} // namespace
+
+Task<std::size_t> TcpStream::read_some(std::span<std::byte> buffer) {
+    while (true) {
+        const ssize_t n = ::recv(fd_, buffer.data(), buffer.size(), 0);
+        if (n >= 0) co_return static_cast<std::size_t>(n);
+        if (would_block()) co_await loop_->readable(fd_);
+        else if (errno != EINTR) fail("recv");
+    }
+}
+
+Task<> TcpStream::write_all(std::span<const std::byte> data) {
+    while (!data.empty()) {
+        const ssize_t n = ::send(fd_, data.data(), data.size(), MSG_NOSIGNAL);
+        if (n >= 0) data = data.subspan(static_cast<std::size_t>(n));
+        else if (would_block()) co_await loop_->writable(fd_);
+        else if (errno != EINTR) fail("send");
+    }
+}
+
+void TcpStream::close() noexcept {
+    if (fd_ < 0) return;
+    loop_->forget(fd_);
+    ::close(std::exchange(fd_, -1));
+}
+
+TcpListener::TcpListener(EventLoop &loop, const std::string &host, std::uint16_t port, int backlog) : loop_(&loop) {
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    if (::inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1) throw std::invalid_argument("ieum: bad IPv4 address: " + host);
+    fd_ = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd_ < 0) fail("socket");
+    const int yes = 1;
+    socklen_t length = sizeof addr;
+    auto *sa = reinterpret_cast<sockaddr *>(&addr);
+    if (::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes) < 0 || ::bind(fd_, sa, length) < 0 || ::listen(fd_, backlog) < 0 || ::getsockname(fd_, sa, &length) < 0) {
+        const int error = errno;
+        ::close(fd_);
+        throw std::system_error(error, std::system_category(), "listen");
+    }
+    port_ = ntohs(addr.sin_port);
+}
+
+TcpListener::~TcpListener() {
+    loop_->forget(fd_);
+    ::close(fd_);
+}
+
+Task<TcpStream> TcpListener::accept() {
+    while (true) {
+        const int client = ::accept4(fd_, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        if (client >= 0) co_return TcpStream{*loop_, client};
+        if (would_block()) co_await loop_->readable(fd_);
+        else if (errno != EINTR && errno != ECONNABORTED) fail("accept4");
+    }
+}
+
+} // namespace ieum
