@@ -1,4 +1,4 @@
-#include "itda/http.hpp"
+#include "http_internal.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -77,73 +77,26 @@ std::string serialize(const Response &r, bool keep_alive, bool head_only) {
     return out;
 }
 
-Task<> send(TcpStream &stream, std::string_view text, std::chrono::milliseconds limit) { co_await stream.write_all(std::as_bytes(std::span(text)), Clock::now() + limit); }
-
-Task<bool> fill(TcpStream &stream, std::string &buffer, Deadline deadline) {
-    std::array<char, 4096> chunk;
-    const auto n = co_await stream.read_some(std::as_writable_bytes(std::span(chunk)), deadline);
-    buffer.append(chunk.data(), n);
-    co_return n != 0;
+// Timeouts and peer resets just end the connection without logging.
+Task<> plain_session(TcpStream stream, std::shared_ptr<detail::Shared> shared) {
+    struct Active { detail::Shared &s; ~Active() { --s.active; } } active{*shared}; // the caller already counted this connection
+    try { co_await detail::exchange(stream, shared->handler, shared->timeouts); } catch (const std::system_error &) {}
 }
 
-Task<> exchange(TcpStream &stream, const Handler &handler, Timeouts limits) {
-    std::string buffer; // may already hold the next pipelined request
-    while (true) {
-        if (buffer.empty() && !co_await fill(stream, buffer, Clock::now() + limits.idle)) co_return;
-        const auto header_deadline = Clock::now() + limits.header;
-        std::size_t end;
-        while ((end = buffer.find("\r\n\r\n")) == std::string::npos && buffer.size() <= max_head_size)
-            if (!co_await fill(stream, buffer, header_deadline)) co_return;
-        Head head = end == std::string::npos || end + 4 > max_head_size ? failed(431) : parse_head(std::string_view(buffer).substr(0, end + 4));
-        if (head.error) { co_await send(stream, serialize({.status = head.error}, false, false), limits.write); co_return; }
-        buffer.erase(0, end + 4);
-        const auto expect = head.request.header("expect");
-        const bool body_pending = head.chunked ? buffer.empty() : buffer.size() < head.content_length;
-        if (head.request.minor_version == 1 && expect && iequals(*expect, "100-continue") && body_pending) co_await send(stream, "HTTP/1.1 100 Continue\r\n\r\n", limits.write);
-        const auto body_deadline = Clock::now() + limits.body;
-        if (head.chunked) {
-            ChunkedDecoder decoder;
-            ChunkedDecoder::Status status;
-            while ((status = decoder.feed(buffer, head.request.body)) == ChunkedDecoder::Status::need_more)
-                if (!co_await fill(stream, buffer, body_deadline)) co_return;
-            if (status == ChunkedDecoder::Status::error) { co_await send(stream, serialize({.status = decoder.error()}, false, false), limits.write); co_return; }
-        } else {
-            while (buffer.size() < head.content_length)
-                if (!co_await fill(stream, buffer, body_deadline)) co_return;
-            head.request.body = buffer.substr(0, head.content_length);
-            buffer.erase(0, head.content_length);
-        }
+} // namespace
 
-        Response response;
-        try { response = co_await handler(head.request); }
-        catch (...) { response = {.status = 500}; head.keep_alive = false; }
-        if (!valid(response)) { response = {.status = 500}; head.keep_alive = false; }
-        co_await send(stream, serialize(response, head.keep_alive, head.request.method == "HEAD"), limits.write);
-        if (!head.keep_alive) co_return;
-    }
-}
-
-struct Shared {
-    Handler handler;
-    Timeouts timeouts;
-    std::size_t active = 0, max_connections = 0;
-};
-
+namespace detail {
+bool iequals(std::string_view a, std::string_view b) noexcept { return http::iequals(a, b); }
+bool valid(const Response &r) noexcept { return http::valid(r); }
+std::string serialize(const Response &r, bool keep_alive, bool head_only) { return http::serialize(r, keep_alive, head_only); }
+Head failed(int status) { return http::failed(status); }
+bool out_of_resources(const std::error_code &e) noexcept { return e == std::errc::too_many_files_open || e == std::errc::too_many_files_open_in_system || e == std::errc::no_buffer_space || e == std::errc::not_enough_memory; }
 std::size_t default_max_connections() noexcept {
     rlimit limit{};
     if (::getrlimit(RLIMIT_NOFILE, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) return 100'000;
     return limit.rlim_cur > 64 ? limit.rlim_cur - 32 : 32; // keep a reserve for the listener, files and the loop
 }
-
-bool out_of_resources(const std::error_code &e) noexcept { return e == std::errc::too_many_files_open || e == std::errc::too_many_files_open_in_system || e == std::errc::no_buffer_space || e == std::errc::not_enough_memory; }
-
-// Timeouts and peer resets just end the connection without logging.
-Task<> session(TcpStream stream, std::shared_ptr<Shared> shared) {
-    struct Active { Shared &s; ~Active() { --s.active; } } active{*shared}; // the caller already counted this connection
-    try { co_await exchange(stream, shared->handler, shared->timeouts); } catch (const std::system_error &) {}
-}
-
-} // namespace
+} // namespace detail
 
 std::optional<std::string_view> Request::header(std::string_view name) const noexcept {
     for (const auto &h : headers) if (iequals(h.name, name)) return h.value;
@@ -257,19 +210,6 @@ ChunkedDecoder::Status ChunkedDecoder::feed(std::string &buffer, std::string &bo
     }
 }
 
-Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts, Limits limits) {
-    const auto shared = std::make_shared<Shared>(Shared{std::move(handler), timeouts, 0, limits.max_connections ? limits.max_connections : default_max_connections()});
-    static constexpr std::string_view busy = "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
-    while (true) {
-        std::optional<TcpStream> stream;
-        bool exhausted = false;
-        try { stream.emplace(co_await listener.accept()); }
-        catch (const std::system_error &e) { if (!out_of_resources(e.code())) throw; exhausted = true; }
-        if (exhausted) { co_await loop.sleep_for(limits.accept_backoff); continue; }
-        if (shared->active >= shared->max_connections) { stream->send_now(std::as_bytes(std::span(busy))); continue; } // the stream closes here
-        ++shared->active;
-        loop.spawn(session(std::move(*stream), shared));
-    }
-}
+Task<> serve(EventLoop &loop, TcpListener &listener, Handler handler, Timeouts timeouts, Limits limits) { return detail::accept_loop(loop, listener, std::move(handler), timeouts, limits, true, plain_session); }
 
 } // namespace itda::http

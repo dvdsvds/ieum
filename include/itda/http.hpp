@@ -62,6 +62,7 @@ struct Timeouts {
     std::chrono::milliseconds header{10'000}; // whole header, from its first byte
     std::chrono::milliseconds body{30'000};   // whole body
     std::chrono::milliseconds write{30'000};  // whole response
+    std::chrono::milliseconds handshake{10'000}; // TLS handshake only, ignored by plain serve
 };
 
 struct Limits {

@@ -21,6 +21,7 @@
 |---|---|
 | `-DCMAKE_BUILD_TYPE=Release` | 최적화. **성능 측정은 반드시 이것으로** |
 | (지정 없음) | 최적화 없음. 디버깅용 |
+| `-DITDA_TLS=ON` | TLS 모듈과 테스트를 빌드 (OpenSSL 3 필요) |
 | `-DITDA_SANITIZE=ON` | 아래 sanitizer를 켬 |
 
 ## 7.3 sanitizer

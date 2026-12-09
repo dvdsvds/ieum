@@ -8,19 +8,21 @@
 | `include/itda/event_loop.hpp`, `src/event_loop.cpp` | [event_loop.md](event_loop.md) | epoll 기반 단일 스레드 이벤트 루프 |
 | `include/itda/tcp.hpp`, `src/tcp.cpp` | [tcp.md](tcp.md) | `TcpListener`, `TcpStream` |
 | `include/itda/http.hpp`, `src/http.cpp` | [http.md](http.md) | HTTP/1.1 서버, 파서, chunked 해석기 |
+| `include/itda/tls.hpp`, `src/tls.cpp` | [tls.md](tls.md) | OpenSSL 기반 TLS 서버 (선택 모듈) |
 | `examples/echo_server.cpp` | [echo_server.md](echo_server.md) | TCP echo 서버 |
 | `examples/tcp_line_server.cpp` | [tcp_line_server.md](tcp_line_server.md) | 마감 시각이 있는 줄 단위 서버 |
 | `examples/http_server.cpp` | [http_server.md](http_server.md) | 가장 작은 HTTP 서버 |
 | `examples/http_router.cpp` | [http_router.md](http_router.md) | 라우팅, 제한, Ctrl-C 종료가 있는 HTTP 서버 |
 | `tests/test_main.cpp` | [tests.md](tests.md) | Task, 이벤트 루프, TCP 테스트 |
 | `tests/test_http.cpp` | [test_http.md](test_http.md) | HTTP 테스트 |
+| `tests/test_tls.cpp` | [tls.md](tls.md) | TLS 테스트 (tls.md 끝에 정리) |
 | `CMakeLists.txt`, `.clang-format`, `.github/workflows/ci.yml` | [build.md](build.md) | 빌드, 서식, CI |
 | `bench/` | [bench.md](bench.md) | 비교 서버, 부하 생성기, 측정 스크립트 |
 
 ## 의존 관계
 
 ```
-task.hpp ← event_loop.hpp ← tcp.hpp ← http.hpp
+task.hpp ← event_loop.hpp ← tcp.hpp ← http.hpp ← tls.hpp (선택)
 ```
 
 화살표 오른쪽이 왼쪽을 사용합니다. `http`는 `tcp`와 `event_loop`, `task`를 모두 씁니다.

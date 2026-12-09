@@ -39,6 +39,7 @@ ctest --test-dir build --output-on-failure
 | 옵션 | 뜻 |
 |---|---|
 | `-DCMAKE_BUILD_TYPE=Release` | 최적화 빌드. 성능을 잴 때는 반드시 이것으로 |
+| `-DITDA_TLS=ON` | TLS 모듈(`itda::tls`)을 빌드. OpenSSL 3 필요 |
 | `-DITDA_SANITIZE=ON` | AddressSanitizer와 UBSan. 개발 중 테스트용이며 느림 |
 
 빌드되는 실행 파일은 `echo_server`, `http_server`, `http_router`, `tcp_line_server`와 테스트 두 개입니다. 예제 설명은 [파일별 설명](../files/README.md)에 있습니다.

@@ -5,6 +5,7 @@
 | 항목 | 내용 |
 |---|---|
 | `project(itda VERSION 0.1.0 LANGUAGES CXX)` | 최소 CMake 3.22 |
+| 옵션 `ITDA_TLS` | 켜면 OpenSSL 3을 찾아 `itda::tls`(`src/tls.cpp`)와 `itda_tls_tests`, `https_server`를 만듦. 기본값 OFF |
 | 옵션 `ITDA_SANITIZE` | 켜면 `-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer`를 모든 대상에 적용. 오류가 나면 계속 진행하지 않고 즉시 종료 |
 | 라이브러리 `itda` (별칭 `itda::itda`) | `src/event_loop.cpp`, `src/tcp.cpp`, `src/http.cpp`로 만든 정적 라이브러리 |
 | `target_include_directories(itda PUBLIC include)` | 링크하는 쪽에서 `#include "itda/..."`가 보임 |

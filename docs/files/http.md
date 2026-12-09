@@ -10,7 +10,7 @@ HTTP/1.0, 1.1 서버입니다. 사용법은 [usage/04](../usage/04-http-server.m
 | `Header`, `Request`, `Response` | 요청과 응답. `Request::header(name)`은 대소문자 무시, 첫 값 |
 | `Head` | `parse_head` 결과. `error`(0이면 성공, 아니면 응답할 상태 코드), `request`, `content_length`, `chunked`, `keep_alive` |
 | `Handler` | `std::function<Task<Response>(const Request &)>` |
-| `Timeouts` | `idle` 60초, `header` 10초, `body` 30초, `write` 30초 |
+| `Timeouts` | `idle` 60초, `header` 10초, `body` 30초, `write` 30초, `handshake` 10초 (TLS 전용) |
 | `Limits` | `max_connections`(0 = 자동), `accept_backoff`(50ms) |
 | `ChunkedDecoder` | chunked 본문 증분 해석기 |
 

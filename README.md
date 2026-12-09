@@ -23,6 +23,7 @@ ctest --test-dir build --output-on-failure
 ./build/http_server        # http://127.0.0.1:8080
 ./build/http_router        # http://127.0.0.1:8081 (라우팅, 제한, Ctrl-C 종료)
 ./build/tcp_line_server    # 127.0.0.1:9001 (마감 시각, 줄 단위)
+./build/https_server cert.pem key.pem   # https://127.0.0.1:8443 (-DITDA_TLS=ON 필요)
 ```
 
 내 프로젝트에서 쓰는 방법은 [사용법](docs/usage/README.md)에 있습니다 (CMake `add_subdirectory` 또는 `g++`로 소스 직접 컴파일).
@@ -32,7 +33,9 @@ ctest --test-dir build --output-on-failure
 - [x] `Task` 코루틴, epoll 이벤트 루프, TCP 서버
 - [x] HTTP/1.1 서버 (keep-alive, pipelining, chunked 요청)
 - [x] 벤치마크 ([방법과 결과](docs/benchmarks/README.md))
-- [ ] TLS, HTTP/2, io_uring (TLS 다음)
+- [x] TLS 서버 (OpenSSL, 선택 모듈 `-DITDA_TLS=ON`)
+- [ ] TLS 확장: SNI, ALPN, 클라이언트 인증서, kTLS
+- [ ] HTTP/2, io_uring
 - [ ] 백엔드 라이브러리, 백엔드 플랫폼
 
 ## 현재 한계
@@ -40,7 +43,7 @@ ctest --test-dir build --output-on-failure
 - IPv4 서버만 지원 (클라이언트 `connect` 없음)
 - 작업 취소 없음, 핸들러 실행 시간은 제한하지 않음
 - 단일 스레드
-- TLS가 없고 핸들러 실행 시간 제한이 없으므로 인터넷에 직접 노출하지 말 것 (리버스 프록시 뒤에서 사용)
+- 핸들러 실행 시간 제한이 없으므로 인터넷에 직접 노출하지 말 것 (리버스 프록시 뒤에서 사용). TLS는 선택 모듈이며 SNI, ALPN, 클라이언트 인증서는 아직 없음
 - 스트리밍 응답 미지원 (응답은 한 번에 메모리에 만들어 보냄)
 - 오류 응답 직후 연결을 닫아, 큰 본문을 보내던 클라이언트는 응답을 못 받을 수 있음
 - 데이터가 계속 준비된 연결은 다른 작업에 실행 기회를 넘기지 않음

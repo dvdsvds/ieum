@@ -21,6 +21,8 @@ public:
     Task<> write_all(std::span<const std::byte> data, Deadline deadline = no_deadline);
     void send_now(std::span<const std::byte> data) noexcept; // one non-blocking attempt, errors ignored
     void close() noexcept;
+    EventLoop &loop() const noexcept { return *loop_; }
+    int fd() const noexcept { return fd_; } // for layers such as TLS that do their own I/O
 
 private:
     EventLoop *loop_;
