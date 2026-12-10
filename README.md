@@ -1,6 +1,8 @@
 # IEUM
 
-쉬운 사용을 목표로 하는 C++20 라이브러리 컬렉션입니다. 아래 코드가 HTTP 서버 하나입니다.
+IEUM은 C++20 표준을 기반으로 개발한 라이브러리 모음입니다. 네트워크 라이브러리 itda와 스레드 풀 라이브러리 dure로 구성됩니다. 공개 API를 간결하게 유지하는 것을 목적으로 합니다.
+
+다음 코드는 HTTP 서버의 전체 소스입니다.
 
 ```cpp
 #include <ieum/itda/http.hpp>
@@ -30,9 +32,9 @@ HTTP/1.1 400 Bad Request
 ...
 ```
 
-- 핸들러는 값을 받고 값을 반환하는 함수입니다.
-- 잘못된 입력은 `try`/`catch` 없이 400으로 응답합니다.
-- 외부 라이브러리 없이 빌드합니다. TLS를 사용할 때만 OpenSSL 3이 필요합니다.
+- 핸들러(요청을 처리하는 함수)는 값을 받고 값을 반환합니다.
+- 서버는 해석할 수 없는 입력에 400으로 응답합니다. 핸들러에 `try`/`catch`를 작성하지 않아도 됩니다.
+- 외부 라이브러리에 의존하지 않습니다. TLS를 사용하는 경우에만 OpenSSL 3이 필요합니다.
 
 현재 개발 초기 단계이며 API가 변경될 수 있습니다. 지원 플랫폼은 Linux입니다.
 
@@ -123,10 +125,9 @@ tools/new-lib.py           틀을 복사해 새 라이브러리를 생성하는 
 
 ## 문서
 
-- [dure 설명](libs/dure/README.md)
+- [dure](libs/dure/README.md)
 - [itda 사용법](libs/itda/docs/usage/README.md)
-- [itda 학습 문서](libs/itda/docs/learn/README.md)
-- [itda 파일별 설명](libs/itda/docs/files/README.md)
+- [itda API 레퍼런스](libs/itda/docs/usage/06-api-reference.md)
 - [itda 벤치마크](libs/itda/docs/benchmarks/README.md)
 - [기여 방법](CONTRIBUTING.md)
 

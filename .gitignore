@@ -1,2 +1,7 @@
 build*/
 __pycache__/
+
+# internal notes, kept locally only
+libs/*/docs/learn/
+libs/*/docs/files/
+libs/dure/docs/README.md
