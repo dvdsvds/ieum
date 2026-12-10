@@ -1,5 +1,5 @@
-#include <ieum/dure/itda.hpp>
 #include <ieum/itda/http.hpp>
+#include <ieum/itda/offload.hpp>
 
 #include <chrono>
 #include <cstdio>
@@ -13,7 +13,7 @@ Response fast(Request) { return Response::text("fast\n"); }
 
 itda::Task<Response> slow(Request, dure::Pool pool) {
     // A blocking call that would stop every connection if it ran on the event loop.
-    const auto text = co_await dure::run(pool, [] {
+    const auto text = co_await itda::offload(pool, [] {
         std::this_thread::sleep_for(std::chrono::seconds(1));
         return std::string("done on a worker\n");
     });

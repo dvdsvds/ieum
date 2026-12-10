@@ -1,4 +1,4 @@
-#include <ieum/dure/itda.hpp>
+#include <ieum/itda/offload.hpp>
 
 #include <chrono>
 #include <cstdio>
@@ -15,17 +15,17 @@ using namespace std::chrono_literals;
 
 itda::Task<int> results(dure::Pool pool) {
     const auto loop_thread = std::this_thread::get_id();
-    const auto worker = co_await dure::run(pool, [] { return std::this_thread::get_id(); });
+    const auto worker = co_await itda::offload(pool, [] { return std::this_thread::get_id(); });
     CHECK(worker != loop_thread && std::this_thread::get_id() == loop_thread);
-    co_await dure::run(pool, [] {});
+    co_await itda::offload(pool, [] {});
     bool threw = false;
-    try { co_await dure::run(pool, []() -> int { throw std::runtime_error("boom"); }); } catch (const std::runtime_error &) { threw = true; }
+    try { co_await itda::offload(pool, []() -> int { throw std::runtime_error("boom"); }); } catch (const std::runtime_error &) { threw = true; }
     CHECK(threw);
-    co_return co_await dure::run(pool, [] { return 42; });
+    co_return co_await itda::offload(pool, [] { return 42; });
 }
 
 itda::Task<> slow(dure::Pool pool, std::string &order) {
-    co_await dure::run(pool, [] { std::this_thread::sleep_for(100ms); });
+    co_await itda::offload(pool, [] { std::this_thread::sleep_for(100ms); });
     order += "slow";
 }
 
@@ -51,5 +51,5 @@ int main() {
         std::this_thread::sleep_for(200ms);                     // the late completion must be ignored
         CHECK(order.empty());
     }
-    std::puts("all dure itda tests passed");
+    std::puts("all offload tests passed");
 }

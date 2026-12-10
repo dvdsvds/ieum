@@ -1,23 +1,23 @@
 #pragma once
-// Link ieum::dure and ieum::itda. Lets an itda coroutine wait for pool work without blocking its event loop.
+// Link ieum::itda and ieum::dure. Lets an itda coroutine wait for pool work without blocking its event loop.
 #include "ieum/dure/pool.hpp"
 #include "ieum/itda/event_loop.hpp"
 #include <exception>
 #include <optional>
 
-namespace ieum::dure {
+namespace ieum::itda {
 
-// co_await run(pool, work): work runs on a worker, the coroutine continues on its own loop with the result or exception.
+// co_await offload(pool, work): work runs on a worker, the coroutine continues on its own loop with the result or exception.
 // work must own what it uses: if the loop is destroyed, the coroutine is gone while the job may still run.
 template <class F, class R = std::invoke_result_t<F &>>
-itda::Task<R> run(Pool pool, F work) {
+Task<R> offload(dure::Pool pool, F work) {
     struct State {
         F work;
         std::optional<std::conditional_t<std::is_void_v<R>, char, R>> value{};
         std::exception_ptr error{};
     };
     auto state = std::make_shared<State>(State{std::move(work)});
-    co_await itda::suspend_until([pool, state](std::function<void()> done) {
+    co_await suspend_until([pool, state](std::function<void()> done) {
         pool.post([state, done = std::move(done)] {
             try {
                 if constexpr (std::is_void_v<R>) state->work();
@@ -30,4 +30,4 @@ itda::Task<R> run(Pool pool, F work) {
     if constexpr (!std::is_void_v<R>) co_return std::move(*state->value);
 }
 
-} // namespace ieum::dure
+} // namespace ieum::itda

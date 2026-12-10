@@ -1,3 +1,3 @@
 #pragma once
-// Umbrella header of dure. Awaiting from itda coroutines is in ieum/dure/itda.hpp.
+// Umbrella header of dure. Awaiting from itda coroutines is in ieum/itda/offload.hpp.
 #include "ieum/dure/pool.hpp"
