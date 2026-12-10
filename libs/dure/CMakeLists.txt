@@ -1,0 +1,41 @@
+find_package(Threads REQUIRED)
+
+add_library(ieum_dure src/pool.cpp)
+add_library(ieum::dure ALIAS ieum_dure)
+set_target_properties(ieum_dure PROPERTIES EXPORT_NAME dure)
+target_include_directories(ieum_dure PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+target_compile_features(ieum_dure PUBLIC cxx_std_20)
+target_compile_options(ieum_dure PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(ieum_dure PUBLIC Threads::Threads)
+ieum_register(TARGET ieum_dure COMPONENT dure DEPENDENCIES Threads)
+
+# <ieum/dure/itda.hpp> is header-only: a program that uses it links both ieum::dure and ieum::itda.
+# Its test and example need itda, which libs/itda configures after this directory.
+set(dure_with_itda OFF)
+if(NOT DEFINED IEUM_BUILD_ITDA OR IEUM_BUILD_ITDA)
+  set(dure_with_itda ON)
+endif()
+
+if(IEUM_INSTALL)
+  include(GNUInstallDirs)
+  install(TARGETS ieum_dure EXPORT ieumTargets ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(DIRECTORY include/ieum DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+endif()
+
+if(IEUM_BUILD_EXAMPLES AND dure_with_itda)
+  add_executable(dure_offload examples/offload.cpp)
+  target_link_libraries(dure_offload PRIVATE ieum::dure ieum::itda)
+endif()
+
+if(IEUM_BUILD_TESTS)
+  add_executable(dure_tests tests/test_pool.cpp)
+  target_link_libraries(dure_tests PRIVATE ieum::dure)
+  add_test(NAME dure_tests COMMAND dure_tests)
+  set_tests_properties(dure_tests PROPERTIES TIMEOUT 60)
+  if(dure_with_itda)
+    add_executable(dure_itda_tests tests/test_itda.cpp)
+    target_link_libraries(dure_itda_tests PRIVATE ieum::dure ieum::itda)
+    add_test(NAME dure_itda_tests COMMAND dure_itda_tests)
+    set_tests_properties(dure_itda_tests PROPERTIES TIMEOUT 60)
+  endif()
+endif()

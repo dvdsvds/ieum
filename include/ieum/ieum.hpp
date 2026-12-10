@@ -3,3 +3,6 @@
 #if __has_include(<ieum/itda.hpp>)
 #include <ieum/itda.hpp>
 #endif
+#if __has_include(<ieum/dure.hpp>)
+#include <ieum/dure.hpp>
+#endif
