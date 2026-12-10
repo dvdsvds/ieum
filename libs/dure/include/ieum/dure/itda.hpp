@@ -1,5 +1,5 @@
 #pragma once
-// Link ieum::dure_itda. Lets an itda coroutine wait for pool work without blocking its event loop.
+// Link ieum::dure and ieum::itda. Lets an itda coroutine wait for pool work without blocking its event loop.
 #include "ieum/dure/pool.hpp"
 #include "ieum/itda/event_loop.hpp"
 #include <exception>

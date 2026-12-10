@@ -10,12 +10,17 @@ dure는 C++20 동시성 라이브러리입니다. [IEUM](../../README.md) 컬렉
 - 작업 결과를 `std::future`로 받는 `submit`
 - itda 코루틴에서 작업을 기다리는 `co_await dure::run(pool, 작업)`
 
-## 대상과 헤더
+## 헤더와 CMake 대상
 
-| CMake 대상 | 헤더 | 의존 |
+| 사용하는 기능 | 헤더 | 링크할 대상 |
 |---|---|---|
-| `ieum::dure` | `<ieum/dure.hpp>` | 표준 라이브러리, 스레드 |
-| `ieum::dure_itda` | `<ieum/dure/itda.hpp>` | `ieum::dure`, `ieum::itda` |
+| 스레드 풀 | `<ieum/dure.hpp>` | `ieum::dure` |
+| itda 코루틴에서 작업 대기 | `<ieum/dure/itda.hpp>` | `ieum::dure`, `ieum::itda` |
+
+```cmake
+find_package(ieum REQUIRED COMPONENTS itda dure)
+target_link_libraries(app PRIVATE ieum::itda ieum::dure)
+```
 
 ## 사용 예
 

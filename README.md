@@ -9,7 +9,7 @@ IEUM은 여러 C++ 라이브러리를 하나의 컬렉션으로 묶은 프로젝
 | 라이브러리 | 설명 | CMake 대상 | 헤더 |
 |---|---|---|---|
 | [itda](libs/itda/README.md) | C++20 코루틴 기반 네트워크 라이브러리. TCP, HTTP 서버와 클라이언트, TLS, JSON을 제공합니다. | `ieum::itda`, `ieum::itda_tls` | `<ieum/itda.hpp>` |
-| [dure](libs/dure/README.md) | C++20 동시성 라이브러리. 스레드 풀과, itda 코루틴에서 작업을 기다리는 기능을 제공합니다. | `ieum::dure`, `ieum::dure_itda` | `<ieum/dure.hpp>` |
+| [dure](libs/dure/README.md) | C++20 동시성 라이브러리. 스레드 풀과, itda 코루틴에서 작업을 기다리는 기능을 제공합니다. | `ieum::dure` | `<ieum/dure.hpp>` |
 
 메모리 라이브러리는 향후 `libs/` 아래에 추가할 예정입니다.
 
