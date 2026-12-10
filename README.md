@@ -45,17 +45,17 @@ The project is at an early stage and the API may change. Only Linux is supported
 
 ## Benchmark
 
-HTTP/1.1, one server thread, 64 connections, measured on 2026-12-09.
+HTTP/1.1, one server thread, 64 connections, measured on 2026-12-10.
 
 | Server | Requests/s | p99 (ms) |
 |---|---|---|
-| itda | 112,062 | 0.67 |
-| Rust hyper | 106,364 | 0.68 |
-| Drogon | 88,702 | 1.41 |
-| Boost.Beast | 71,951 | 1.19 |
-| Go net/http | 46,026 | 2.87 |
+| itda | 106,780 | 0.75 |
+| Rust hyper | 104,639 | 0.74 |
+| Drogon | 88,588 | 1.39 |
+| Boost.Beast | 69,916 | 1.21 |
+| Go net/http | 45,712 | 2.91 |
 
-These numbers compare servers on a 6-vCPU virtual machine over loopback. They are not real network performance. itda had no router or streaming responses when they were measured. See the [method and full results](libs/itda/docs/benchmarks/README.md) (Korean).
+These numbers compare servers on a 6-vCPU virtual machine over loopback. They are not real network performance. itda is measured with a direct handler, without the router. See the [method and full results](libs/itda/docs/benchmarks/README.md) (Korean).
 
 ## Getting started
 
