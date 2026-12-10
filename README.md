@@ -1,8 +1,13 @@
 # IEUM
 
-IEUM은 C++20 표준을 기반으로 개발한 라이브러리 모음입니다. 네트워크 라이브러리 itda와 스레드 풀 라이브러리 dure로 구성됩니다. 공개 API를 간결하게 유지하는 것을 목적으로 합니다.
+**C++20 coroutine HTTP server and networking library with no third-party dependencies** (OpenSSL only for TLS).
 
-다음 코드는 HTTP 서버의 전체 소스입니다.
+[![ci](https://github.com/dvdsvds/ieum/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dvdsvds/ieum/actions/workflows/ci.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+English | [한국어](README.ko.md)
+
+This is a complete HTTP server:
 
 ```cpp
 #include <ieum/itda/http.hpp>
@@ -32,15 +37,29 @@ HTTP/1.1 400 Bad Request
 ...
 ```
 
-- 핸들러(요청을 처리하는 함수)는 값을 받고 값을 반환합니다.
-- 서버는 해석할 수 없는 입력에 400으로 응답합니다. 핸들러에 `try`/`catch`를 작성하지 않아도 됩니다.
-- 외부 라이브러리에 의존하지 않습니다. TLS를 사용하는 경우에만 OpenSSL 3이 필요합니다.
+- A handler is a function that takes values and returns a value.
+- Input that cannot be parsed is answered with 400. Handlers need no `try`/`catch`.
+- HTTP/1.1 server and client, router, streaming, file serving, TLS, JSON, thread pool.
 
-현재 개발 초기 단계이며 API가 변경될 수 있습니다. 지원 플랫폼은 Linux입니다.
+The project is at an early stage and the API may change. Only Linux is supported.
 
-## 시작하기
+## Benchmark
 
-위 코드를 `main.cpp`로 저장하고, 같은 폴더에 `CMakeLists.txt`를 만듭니다.
+HTTP/1.1, one server thread, 64 connections, measured on 2026-12-09.
+
+| Server | Requests/s | p99 (ms) |
+|---|---|---|
+| itda | 112,062 | 0.67 |
+| Rust hyper | 106,364 | 0.68 |
+| Drogon | 88,702 | 1.41 |
+| Boost.Beast | 71,951 | 1.19 |
+| Go net/http | 46,026 | 2.87 |
+
+These numbers compare servers on a 6-vCPU virtual machine over loopback. They are not real network performance. itda had no router or streaming responses when they were measured. See the [method and full results](libs/itda/docs/benchmarks/README.md) (Korean).
+
+## Getting started
+
+Save the code above as `main.cpp` and add this `CMakeLists.txt` next to it.
 
 ```cmake
 cmake_minimum_required(VERSION 3.22)
@@ -58,79 +77,41 @@ target_link_libraries(app PRIVATE ieum::itda)
 cmake -S . -B build && cmake --build build && ./build/app
 ```
 
-## 라이브러리
+## Libraries
 
-라이브러리는 각각 독립적으로 빌드하고 테스트합니다. 필요한 라이브러리만 선택해 사용할 수 있습니다.
+Each library is built and tested on its own, so you can use only the ones you need.
 
-| 라이브러리 | 설명 | CMake 대상 | 헤더 |
+| Library | Description | CMake target | Header |
 |---|---|---|---|
-| [itda](libs/itda/README.md) | C++20 코루틴 기반 네트워크 라이브러리. TCP, HTTP 서버와 클라이언트, TLS, JSON을 제공합니다. | `ieum::itda`, `ieum::itda_tls` | `<ieum/itda.hpp>` |
-| [dure](libs/dure/README.md) | C++20 동시성 라이브러리. 스레드 풀을 제공합니다. | `ieum::dure` | `<ieum/dure.hpp>` |
+| [itda](libs/itda/README.md) | Coroutine networking: TCP, HTTP server and client, TLS, JSON | `ieum::itda`, `ieum::itda_tls` | `<ieum/itda.hpp>` |
+| [dure](libs/dure/README.md) | Thread pool | `ieum::dure` | `<ieum/dure.hpp>` |
 
-메모리 라이브러리는 향후 `libs/` 아래에 추가할 예정입니다.
+## Requirements
 
-## 요구 사항
+- A C++20 compiler (checked with GCC 13.3 and clang 18.1.3)
+- CMake 3.22 or later
+- OpenSSL 3, only for the TLS module
 
-- C++20을 지원하는 컴파일러 (GCC 13.3, clang 18.1.3에서 확인)
-- CMake 3.22 이상 (3.28에서 확인)
-- Ninja (선택)
-- OpenSSL 3 (itda의 TLS 모듈을 사용할 때만 필요)
-
-## 저장소 빌드와 테스트
+## Building the repository
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-실행 파일은 `build/` 바로 아래에 생성됩니다.
+Add `-DITDA_TLS=ON` to build the TLS module. All options are listed in the [installation guide](libs/itda/docs/usage/01-install.md) (Korean).
 
-| 옵션 | 설명 |
-|---|---|
-| `-DIEUM_BUILD_<이름>=OFF` | 해당 라이브러리를 빌드하지 않습니다. 예: `IEUM_BUILD_ITDA` |
-| `-DIEUM_BUILD_TESTS=OFF` | 테스트를 빌드하지 않습니다. |
-| `-DIEUM_BUILD_EXAMPLES=OFF` | 예제를 빌드하지 않습니다. |
-| `-DIEUM_INSTALL=OFF` | 설치 규칙을 생성하지 않습니다. |
-| `-DIEUM_SANITIZE=ON` | AddressSanitizer와 UBSan을 사용합니다. |
-| `-DITDA_TLS=ON` | itda의 TLS 모듈을 빌드합니다. OpenSSL 3이 필요합니다. |
+## Documentation
 
-GitHub Actions 워크플로(`.github/workflows/ci.yml`)는 g++와 clang++을 각각 sanitizer 사용 여부에 따라 빌드합니다.
+The detailed documentation is currently written in Korean.
 
-## 사용 방법
-
-CMake에서는 `find_package`, `add_subdirectory`, `FetchContent` 중 하나로 가져옵니다.
-
-```cmake
-find_package(ieum REQUIRED COMPONENTS itda)
-target_link_libraries(app PRIVATE ieum::itda)
-```
-
-설치된 모든 라이브러리는 `ieum::all` 대상으로 한 번에 링크합니다. 소스에서는 라이브러리별 헤더를 포함합니다. `<ieum/ieum.hpp>`는 설치된 모든 라이브러리의 통합 헤더를 포함합니다.
-
-`namespace itda = ieum::itda;` 별칭은 라이브러리가 제공하지 않습니다. 필요하면 사용하는 쪽에서 선언합니다. 세 가지 사용 방법은 [itda 설치 문서](libs/itda/docs/usage/01-install.md)에 있습니다.
-
-## 디렉터리 구조
-
-```
-CMakeLists.txt             libs/ 아래 라이브러리를 빌드하고 ieum::all, 설치 규칙을 생성
-cmake/ieumConfig.cmake.in  find_package(ieum COMPONENTS ...)용 설정 파일 틀
-include/ieum/ieum.hpp      설치된 라이브러리의 통합 헤더
-libs/<이름>/               라이브러리 하나: include/ieum/, src/, tests/, examples/, docs/, CMakeLists.txt
-libs/_template/            새 라이브러리의 틀
-tools/new-lib.py           틀을 복사해 새 라이브러리를 생성하는 스크립트
-```
-
-각 라이브러리는 자기 `CMakeLists.txt`에서 대상을 만들고 `ieum_register()`로 등록합니다. 다른 라이브러리에 의존하려면 `ieum::<이름>` 대상을 링크합니다. 새 라이브러리를 만드는 방법은 [libs/_template/README.md](libs/_template/README.md)에 있습니다.
-
-## 문서
-
+- [itda guide](libs/itda/docs/usage/README.md)
+- [itda API reference](libs/itda/docs/usage/06-api-reference.md)
 - [dure](libs/dure/README.md)
-- [itda 사용법](libs/itda/docs/usage/README.md)
-- [itda API 레퍼런스](libs/itda/docs/usage/06-api-reference.md)
-- [itda 벤치마크](libs/itda/docs/benchmarks/README.md)
-- [기여 방법](CONTRIBUTING.md)
+- [Benchmarks](libs/itda/docs/benchmarks/README.md)
+- [Contributing](CONTRIBUTING.md)
 
-## 라이선스
+## License
 
 [MIT](LICENSE)
