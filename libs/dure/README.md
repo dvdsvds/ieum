@@ -38,10 +38,12 @@ int value = result.get();
 itda 핸들러에서 블로킹 작업을 실행합니다. 이벤트 루프는 그동안 다른 연결을 처리합니다. 전체 코드는 [offload.cpp](examples/offload.cpp)에 있습니다.
 
 ```cpp
-router.get("/slow", [pool](Request) -> itda::Task<Response> {
+itda::Task<Response> slow(Request, dure::Pool pool) {
     const auto text = co_await dure::run(pool, [] { return read_slowly(); });
     co_return Response::text(text);
-});
+}
+
+router.get("/slow", slow, pool);
 ```
 
 ## 동작

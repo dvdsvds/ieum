@@ -9,18 +9,20 @@ namespace itda = ieum::itda;
 namespace dure = ieum::dure;
 using itda::http::Request, itda::http::Response;
 
+Response fast(Request) { return Response::text("fast\n"); }
+
+itda::Task<Response> slow(Request, dure::Pool pool) {
+    // A blocking call that would stop every connection if it ran on the event loop.
+    const auto text = co_await dure::run(pool, [] {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        return std::string("done on a worker\n");
+    });
+    co_return Response::text(text);
+}
+
 int main() {
-    dure::Pool pool(4);
     itda::http::Router router;
-    router.get("/", [](Request) { return Response::text("fast\n"); })
-          .get("/slow", [pool](Request) -> itda::Task<Response> {
-              // A blocking call that would stop every connection if it ran on the event loop.
-              const auto text = co_await dure::run(pool, [] {
-                  std::this_thread::sleep_for(std::chrono::seconds(1));
-                  return std::string("done on a worker\n");
-              });
-              co_return Response::text(text);
-          });
+    router.get("/", fast).get("/slow", slow, dure::Pool(4));
     std::puts("http://127.0.0.1:8085/ and /slow");
     itda::http::run(8085, router);
 }
