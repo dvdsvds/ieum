@@ -1,10 +1,64 @@
 # IEUM
 
-IEUM은 여러 C++ 라이브러리를 하나의 컬렉션으로 묶은 프로젝트입니다. 라이브러리는 각각 독립적으로 빌드하고 테스트합니다. 필요한 라이브러리만 선택해 사용할 수 있습니다.
+쉬운 사용을 목표로 하는 C++20 라이브러리 컬렉션입니다. 아래 코드가 HTTP 서버 하나입니다.
+
+```cpp
+#include <ieum/itda/http.hpp>
+
+namespace itda = ieum::itda;
+using itda::Json;
+using itda::http::Request, itda::http::Response;
+
+Response hello() { return Response::text("hello\n"); }
+
+Response user(Request request) { return Response::json(Json{{"id", request.param_int("id")}}); }
+
+int main() {
+    itda::http::Router router;
+    router.get("/", hello).get("/users/:id", user);
+    itda::http::run(8080, router);
+}
+```
+
+```console
+$ curl localhost:8080/
+hello
+$ curl localhost:8080/users/7
+{"id":7}
+$ curl -i localhost:8080/users/abc
+HTTP/1.1 400 Bad Request
+...
+```
+
+- 핸들러는 값을 받고 값을 반환하는 함수입니다.
+- 잘못된 입력은 `try`/`catch` 없이 400으로 응답합니다.
+- 외부 라이브러리 없이 빌드합니다. TLS를 사용할 때만 OpenSSL 3이 필요합니다.
 
 현재 개발 초기 단계이며 API가 변경될 수 있습니다. 지원 플랫폼은 Linux입니다.
 
+## 시작하기
+
+위 코드를 `main.cpp`로 저장하고, 같은 폴더에 `CMakeLists.txt`를 만듭니다.
+
+```cmake
+cmake_minimum_required(VERSION 3.22)
+project(app LANGUAGES CXX)
+
+include(FetchContent)
+FetchContent_Declare(ieum GIT_REPOSITORY https://github.com/dvdsvds/ieum.git GIT_TAG main)
+FetchContent_MakeAvailable(ieum)
+
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE ieum::itda)
+```
+
+```sh
+cmake -S . -B build && cmake --build build && ./build/app
+```
+
 ## 라이브러리
+
+라이브러리는 각각 독립적으로 빌드하고 테스트합니다. 필요한 라이브러리만 선택해 사용할 수 있습니다.
 
 | 라이브러리 | 설명 | CMake 대상 | 헤더 |
 |---|---|---|---|
@@ -20,7 +74,7 @@ IEUM은 여러 C++ 라이브러리를 하나의 컬렉션으로 묶은 프로젝
 - Ninja (선택)
 - OpenSSL 3 (itda의 TLS 모듈을 사용할 때만 필요)
 
-## 빌드
+## 저장소 빌드와 테스트
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -51,18 +105,6 @@ target_link_libraries(app PRIVATE ieum::itda)
 ```
 
 설치된 모든 라이브러리는 `ieum::all` 대상으로 한 번에 링크합니다. 소스에서는 라이브러리별 헤더를 포함합니다. `<ieum/ieum.hpp>`는 설치된 모든 라이브러리의 통합 헤더를 포함합니다.
-
-```cpp
-#include <ieum/itda.hpp>
-
-namespace itda = ieum::itda;
-
-int main() {
-    itda::http::run(8080, [](const itda::http::Request &) {
-        return itda::http::Response::text("hello\n");
-    });
-}
-```
 
 `namespace itda = ieum::itda;` 별칭은 라이브러리가 제공하지 않습니다. 필요하면 사용하는 쪽에서 선언합니다. 세 가지 사용 방법은 [itda 설치 문서](libs/itda/docs/usage/01-install.md)에 있습니다.
 
