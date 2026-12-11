@@ -8,7 +8,7 @@
 
 ## 처음 기여하기 좋은 작업
 
-- IPv6 지원
-- `TcpStream`의 비동기 `connect`
 - 쓰기만 닫는 `TcpStream::shutdown`
-- 요청 처리 시간 제한(핸들러 타임아웃)
+- 파일 서빙의 `Range` 요청과 `ETag`, `Last-Modified`
+- HTTP 클라이언트의 연결 재사용과 리다이렉트
+- 목록은 [제한 사항](libs/itda/README.md#제한-사항)에 있습니다.
