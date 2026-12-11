@@ -10,9 +10,11 @@ addEventListener("keydown", (e) => {
   $$("[aria-expanded=true]").forEach((b) => b.setAttribute("aria-expanded", "false"));
 });
 
-const theme = $("#theme");
-theme.value = document.documentElement.dataset.theme;
-theme.onchange = () => { document.documentElement.dataset.theme = theme.value; try { localStorage.setItem("ieum-theme", theme.value); } catch {} };
+$(".theme").onclick = () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("ieum-theme", next); } catch {}
+};
 
 $$(".copy").forEach((button) => button.onclick = async () => {
   const box = button.closest(".code"), code = $("[role=tabpanel]:not([hidden]) code", box) || $("code", box);
@@ -27,29 +29,22 @@ $$("[role=tablist]").forEach((list) => {
     t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
     document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
   });
+  const choose = (tab) => {
+    select(tab);
+    $$("[data-sync] [role=tab]").forEach((t) => t !== tab && t.getAttribute("aria-selected") !== "true" && t.textContent === tab.textContent && !t.closest("[role=tablist]").contains(tab) && t.click());
+  };
   tabs.forEach((tab, i) => {
-    tab.onclick = () => select(tab);
+    tab.onclick = () => choose(tab);
     tab.onkeydown = (e) => {
       const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
       if (!step) return;
       const next = tabs[(i + step + tabs.length) % tabs.length];
-      select(next); next.focus();
+      choose(next); next.focus();
     };
   });
 });
 
-const filter = $(".filter");
-if (filter) {
-  const items = $$(".tree a"), none = $(".tree-none"), opened = $$(".tree details").map((d) => d.open);
-  filter.oninput = () => {
-    const q = filter.value.trim().toLowerCase();
-    $$(".tree details").forEach((d, i) => d.open = q ? true : opened[i]);
-    items.forEach((a) => a.parentElement.hidden = q && !a.textContent.toLowerCase().includes(q));
-    $$(".tree details").reverse().forEach((d) => d.parentElement.hidden = q && !$$(":scope > ul > li:not([hidden])", d).length);
-    none.hidden = !q || items.some((a) => !a.parentElement.hidden);
-  };
-  $(".tree a[aria-current]")?.scrollIntoView({ block: "center" });
-}
+$(".tree a[aria-current]")?.scrollIntoView({ block: "nearest" });
 
 const links = $$(".rail a"), heads = links.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1))));
 if (links.length) {
