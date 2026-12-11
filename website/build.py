@@ -111,7 +111,7 @@ def markdown(text, root):
 
 
 MARK = '<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="8" width="7" height="8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 12h6" stroke="currentColor" stroke-width="1.6"/><rect x="15" y="8" width="7" height="8" fill="var(--accent)"/></svg>'
-THEME = "<script>document.documentElement.dataset.theme=localStorage.getItem('ieum-theme')||'dark'</script>"
+THEME = "<script>try{document.documentElement.dataset.theme=localStorage.getItem('ieum-theme')||'dark'}catch{}</script>"
 
 
 def shell(path, name, description, section, body, root):
@@ -142,7 +142,7 @@ def shell(path, name, description, section, body, root):
 <header class="top"><div class="bar">
 <a class="brand" href="{home}">{MARK}<span>IEUM</span></a>
 <nav id="nav" class="primary" aria-label="Main">{nav}<a class="ext" href="{REPO}">GitHub</a></nav>
-<button type="button" class="find" aria-haspopup="dialog"><span>{UI["search"]}</span><kbd>/</kbd></button>
+<button type="button" class="find" aria-haspopup="dialog" aria-label="{UI["search"]}"><kbd>/</kbd></button>
 <button type="button" class="menu" aria-expanded="false" aria-controls="nav">{UI["menu"]}</button>
 </div></header>
 {body}
@@ -150,7 +150,7 @@ def shell(path, name, description, section, body, root):
 <div class="foot-links"><a href="{root}docs/getting-started/">{UI["docs"]}</a><a href="{root}api/">{UI["api"]}</a><a href="{root}project/changelog/">Changelog</a><a href="{root}project/license/">License</a><a class="ext" href="{REPO}">GitHub</a></div>
 <div class="foot-meta"><label class="theme">{UI["theme"]}<select id="theme"><option value="dark">{UI["dark"]}</option><option value="light">{UI["light"]}</option></select></label><span>IEUM v{VERSION} · MIT License · © 2026 ieum-net contributors</span></div>
 </div></footer>
-<dialog id="search" aria-label="{UI["search_label"]}"><div class="search-bar"><input id="q" type="search" placeholder="{UI["search_label"]}" aria-label="{UI["search"]}" autocomplete="off" spellcheck="false"><button type="button" class="close">{UI["close"]}</button></div><ul id="hits"></ul><p id="none" hidden>{UI["no_hits"]}</p></dialog>
+<dialog id="search" aria-label="{UI["search_label"]}"><div class="search-bar"><input id="q" type="search" aria-label="{UI["search"]}" autocomplete="off" spellcheck="false"><button type="button" class="close">{UI["close"]}</button></div><ul id="hits"></ul><p id="none" hidden>{UI["no_hits"]}</p></dialog>
 <script src="{root}search-index.js" defer></script>
 <script src="{root}app.js" defer></script>
 </body>

@@ -38,7 +38,7 @@ button:hover { background: var(--hover); }
 .primary a { display: flex; align-items: center; color: var(--muted); font-size: .9rem; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .primary a:hover { color: var(--text); text-decoration: none; }
 .primary a[aria-current] { color: var(--text); border-bottom-color: var(--accent); }
-.find { margin-left: auto; display: flex; align-items: center; justify-content: space-between; gap: 2rem; min-width: 15rem; padding: .35rem .5rem .35rem .75rem; background: var(--surface); color: var(--faint); font-size: .88rem; }
+.find { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 2rem; min-width: 15rem; padding: .35rem .5rem .35rem .75rem; background: var(--surface); color: var(--faint); font-size: .88rem; }
 kbd { font-size: .72rem; border: 1px solid var(--line); border-radius: 3px; padding: 0 .35rem; color: var(--muted); background: var(--bg); }
 .menu { display: none; }
 

@@ -12,7 +12,7 @@ addEventListener("keydown", (e) => {
 
 const theme = $("#theme");
 theme.value = document.documentElement.dataset.theme;
-theme.onchange = () => { document.documentElement.dataset.theme = theme.value; localStorage.setItem("ieum-theme", theme.value); };
+theme.onchange = () => { document.documentElement.dataset.theme = theme.value; try { localStorage.setItem("ieum-theme", theme.value); } catch {} };
 
 $$(".copy").forEach((button) => button.onclick = async () => {
   const box = button.closest(".code"), code = $("[role=tabpanel]:not([hidden]) code", box) || $("code", box);
