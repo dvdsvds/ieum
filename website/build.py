@@ -239,7 +239,7 @@ def card(name, links):
     return f'<li class="card"><h3>{name}</h3><ul>{items}</ul></li>'
 
 
-MOTTO = "<br>".join(f"<span>{w[0]}</span>{w[1:]}" for w in ["Inspire new ideas,", "Extend the ecosystem,", "Unite through code,", "Move forward together."])
+MOTTO = "".join(f'<span class="line"><span class="cap">{w[0]}</span>{w[1:]}</span>' for w in ["Inspire new ideas,", "Extend the ecosystem,", "Unite through code,", "Move forward together."])
 
 
 def home():
@@ -253,8 +253,7 @@ def home():
     body = f"""<main id="main" class="home">
 <section class="hero"><div class="hero-in">
 <div class="hero-text">
-<h1>IEUM</h1>
-<p class="motto">{MOTTO}</p>
+<h1 class="motto">{MOTTO}</h1>
 <p class="actions"><a class="button primary" href="docs/">시작하기</a><a class="button" href="libs/">라이브러리 보기</a></p>
 </div>
 {block(install, "cmake")}
