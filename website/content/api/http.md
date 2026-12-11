@@ -1,4 +1,4 @@
-# HTTP 서버
+# HTTP Server
 ## run
 서버를 실행하고, SIGINT나 SIGTERM을 받으면 종료한 뒤 반환합니다.
 ```cpp

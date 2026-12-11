@@ -1,4 +1,4 @@
-# 스레드 풀
+# Thread Pool
 ## class dure::Pool
 정해진 수의 워커 스레드와 FIFO 큐 하나로 동작합니다. 복사해도 같은 워커를 공유합니다.
 
