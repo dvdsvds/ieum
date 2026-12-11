@@ -13,3 +13,14 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} -DIEUM_SANITIZE=${{ matrix.sanitize }} -DITDA_TLS=ON
       - run: cmake --build build -j
       - run: ctest --test-dir build --output-on-failure
+  fuzz: # a short run of every target; longer ones are run by hand
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo -DIEUM_FUZZ=ON -DIEUM_BUILD_TESTS=OFF -DIEUM_BUILD_EXAMPLES=OFF
+      - run: cmake --build build -j
+      - run: python3 libs/itda/fuzz/seeds.py corpus
+      - run: |
+          for name in server hpack json client; do
+            "$(find build -name itda_fuzz_$name -type f)" -max_total_time=60 -timeout=10 corpus/$name
+          done
