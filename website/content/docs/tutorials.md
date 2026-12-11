@@ -9,7 +9,7 @@ curl -d '{"title":"write docs"}' localhost:8080/todos
 curl localhost:8080/todos
 ```
 
-## 블로킹 없이 느린 작업 처리
+## offload로 블로킹 작업 넘기기
 `ieum::itda`와 `ieum::dure`를 함께 링크하세요.
 ```cpp
 {{include offload}}

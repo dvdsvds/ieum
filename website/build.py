@@ -20,7 +20,7 @@ UI = dict(home="홈", docs="문서", api="API 레퍼런스", project="프로젝�
           lost="페이지를 찾을 수 없음", lost_text="주소가 바뀌었거나 없는 페이지입니다.", back="문서 홈으로 가기")
 
 TREE = [("docs", UI["docs"], ["docs/getting-started", "docs/installation", "docs/quick-start", "docs/core-concepts", "docs/architecture", "docs/tutorials", "docs/examples", "docs/troubleshooting"]),
-        ("api", UI["api"], ["api/index", ("itda", ["api/http", "api/client", "api/websocket", "api/runtime", "api/json", "api/tls"]), ("dure", ["api/dure"])]),
+        ("api", UI["api"], ["api/index", ("itda", ["api/http", "api/client", "api/websocket", "api/tls", "api/json", "api/runtime"]), ("dure", ["api/dure"])]),
         ("project", UI["project"], ["project/index", "project/design-principles", "project/quality", "project/roadmap", "project/changelog", "project/contributing", "project/license"])]
 TOP = [("docs", UI["docs"], "docs/getting-started"), ("api", UI["api"], "api/index"), ("project", UI["project"], "project/index")]
 flat = lambda items: [p for i in items for p in (flat(i[1]) if isinstance(i, tuple) else [i])]
@@ -217,8 +217,8 @@ def home():
     cards = "".join([
         card("IEUM", [p("docs/getting-started"), p("docs/installation"), p("docs/quick-start"), p("docs/tutorials"), p("docs/examples")]),
         card("개념", [p("docs/core-concepts"), p("docs/architecture"), p("project/design-principles"), p("docs/troubleshooting")]),
-        card("itda", [p("api/http"), p("api/client"), p("api/websocket"), p("api/runtime"), p("api/json"), p("api/tls")]),
-        card("dure", [p("api/dure"), ("블로킹 없이 느린 작업 처리", "docs/tutorials/#" + slug("블로킹 없이 느린 작업 처리"))]),
+        card("itda", [p("api/http"), p("api/client"), p("api/websocket"), p("api/tls"), p("api/json"), p("api/runtime")]),
+        card("dure", [("dure::Pool", "api/dure/#" + slug("class dure::Pool")), ("itda::offload", "api/dure/#" + slug("template itda::offload")), ("offload 튜토리얼", "docs/tutorials/#" + slug("offload로 블로킹 작업 넘기기"))]),
         card("새 소식", [p("project/changelog"), p("project/roadmap"), p("project/quality")]),
         card("프로젝트", [p("project/contributing"), ("GitHub 저장소", REPO), ("이슈", f"{REPO}/issues"), p("project/license")])])
     body = f"""<main id="main" class="home">
