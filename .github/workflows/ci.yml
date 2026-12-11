@@ -17,10 +17,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo -DIEUM_FUZZ=ON -DIEUM_BUILD_TESTS=OFF -DIEUM_BUILD_EXAMPLES=OFF
+      - run: cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo -DIEUM_FUZZ=ON -DIEUM_BUILD_TESTS=OFF -DIEUM_BUILD_EXAMPLES=OFF -DITDA_TLS=ON
       - run: cmake --build build -j
       - run: python3 libs/itda/fuzz/seeds.py corpus
       - run: |
-          for name in server socket files split hpack json client message; do
+          for name in server socket files split hpack json client message tls fetch; do
             "$(find build -name itda_fuzz_$name -type f)" -max_total_time=45 -timeout=10 -dict=libs/itda/fuzz/http.dict corpus/$name
           done
+      - run: cmake -S . -B build-threads -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=RelWithDebInfo -DIEUM_FUZZ=ON -DIEUM_FUZZ_THREADS=ON -DIEUM_BUILD_TESTS=OFF -DIEUM_BUILD_EXAMPLES=OFF
+      - run: cmake --build build-threads -j
+      - run: |
+          sudo sysctl vm.mmap_rnd_bits=28 # ThreadSanitizer of clang 18 cannot map its memory with more
+          "$(find build-threads -name itda_fuzz_threads -type f)" -max_total_time=45 -timeout=0 corpus/threads
