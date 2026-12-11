@@ -1,7 +1,7 @@
-# Examples
-These are the programs in [`libs/itda/examples`](https://github.com/dvdsvds/ieum/tree/main/libs/itda/examples), copied from the repository when this site is built.
+# 예제
+[`libs/itda/examples`](https://github.com/dvdsvds/ieum/tree/main/libs/itda/examples)에 있는 프로그램이며, 사이트를 빌드할 때 저장소에서 복사합니다.
 
-## Router
+## 라우터
 ```cpp
 {{include router}}
 ```
@@ -9,19 +9,19 @@ These are the programs in [`libs/itda/examples`](https://github.com/dvdsvds/ieum
 ```cpp
 {{include json}}
 ```
-## WebSocket chat
+## WebSocket 채팅
 ```cpp
 {{include chat}}
 ```
-## TCP line server
+## TCP 줄 서버
 ```cpp
 {{include tcp}}
 ```
-## HTTPS server
+## HTTPS 서버
 ```cpp
 {{include https}}
 ```
-## HTTP client
+## HTTP 클라이언트
 ```cpp
 {{include client}}
 ```

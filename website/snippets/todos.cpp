@@ -15,7 +15,7 @@ Response list(Request, itda::State<Todos> todos) {
 }
 
 Response add(Request request, itda::State<Todos> todos) {
-    const Json body = request.json(); // not JSON: answered with 400
+    const Json body = request.json(); // JSON이 아니면 400으로 응답
     if (!body.contains("title")) return Response::json(Json{{"error", "title is required"}}, 400);
     todos->titles.push_back(body["title"].as_string());
     return Response::json(Json{{"count", todos->titles.size()}}, 201);

@@ -1,15 +1,15 @@
-# Getting Started
-IEUM is a set of C++20 libraries for Linux. `itda` handles networking and `dure` is a thread pool. You can link either one on its own.
+# 시작하기
+IEUM은 Linux용 C++20 라이브러리 모음입니다. `itda`는 네트워크를, `dure`는 스레드 풀을 담당합니다. 둘 중 하나만 링크해서 쓸 수 있습니다.
 
-## Requirements
-| Requirement | Detail |
+## 요구 사항
+| 항목 | 내용 |
 |---|---|
-| Platform | Linux. `itda` is built on epoll. |
-| Compiler | C++20. Checked with GCC 13.3 and clang 18.1.3. |
-| CMake | 3.22 or newer (checked with 3.28) |
-| OpenSSL | 3.0 or newer, only for the TLS module |
+| 플랫폼 | Linux. `itda`는 epoll 위에 만들어졌습니다. |
+| 컴파일러 | C++20. GCC 13.3, clang 18.1.3에서 확인했습니다. |
+| CMake | 3.22 이상 (3.28에서 확인) |
+| OpenSSL | 3.0 이상, TLS 모듈에서만 필요 |
 
-## Next steps
-1. [Install IEUM](@docs/installation) in your CMake project.
-2. [Run your first server](@docs/quick-start).
-3. Read [Core Concepts](@docs/core-concepts) before you write handlers that wait.
+## 다음 단계
+1. CMake 프로젝트에 [IEUM을 설치](@docs/installation)합니다.
+2. [첫 서버를 실행](@docs/quick-start)합니다.
+3. 기다리는 핸들러를 작성하기 전에 [핵심 개념](@docs/core-concepts)을 읽습니다.

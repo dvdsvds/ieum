@@ -1,8 +1,8 @@
-# Installation
-There are no vcpkg or Conan packages yet. Use one of the methods below.
+# 설치
+아직 vcpkg나 Conan 패키지는 없습니다. 아래 방법 중 하나를 사용합니다.
 
 ## FetchContent
-CMake downloads the repository and builds it with your project.
+CMake가 저장소를 내려받아 프로젝트와 함께 빌드합니다.
 ```cmake
 cmake_minimum_required(VERSION 3.22)
 project(app LANGUAGES CXX)
@@ -16,46 +16,46 @@ target_link_libraries(app PRIVATE ieum::itda)
 ```
 
 ## add_subdirectory
-Copy the repository into your project or add it as a git submodule.
+저장소를 프로젝트 안에 복사하거나 git 서브모듈로 추가합니다.
 ```cmake
 add_subdirectory(vendor/ieum)
 target_link_libraries(app PRIVATE ieum::itda)
 ```
 
 ## find_package
-Install the libraries first.
+먼저 라이브러리를 설치합니다.
 ```sh
 cmake -S ieum -B ieum/build -DCMAKE_BUILD_TYPE=Release
 cmake --build ieum/build
 cmake --install ieum/build --prefix ~/.local
 ```
-Then find them from your project, configured with `-DCMAKE_PREFIX_PATH=~/.local`.
+그다음 `-DCMAKE_PREFIX_PATH=~/.local`로 구성한 프로젝트에서 찾습니다.
 ```cmake
 find_package(ieum REQUIRED COMPONENTS itda)
 target_link_libraries(app PRIVATE ieum::itda)
 ```
 
-## TLS module
-Turn the option on before `FetchContent_MakeAvailable` or `add_subdirectory`, then link `ieum::itda_tls`.
+## TLS 모듈
+`FetchContent_MakeAvailable`이나 `add_subdirectory` 전에 옵션을 켜고 `ieum::itda_tls`를 링크합니다.
 ```cmake
 set(ITDA_TLS ON)
 FetchContent_MakeAvailable(ieum)
 target_link_libraries(app PRIVATE ieum::itda_tls)
 ```
 
-## Targets
-| Target | Contents |
+## 타깃
+| 타깃 | 내용 |
 |---|---|
 | `ieum::itda` | TCP, HTTP, WebSocket, JSON |
-| `ieum::itda_tls` | TLS module, built when `ITDA_TLS=ON` |
-| `ieum::dure` | Thread pool |
-| `ieum::all` | Every library that was built |
+| `ieum::itda_tls` | TLS 모듈, `ITDA_TLS=ON`일 때 빌드 |
+| `ieum::dure` | 스레드 풀 |
+| `ieum::all` | 빌드된 모든 라이브러리 |
 
-## Options
-| Option | Default | Effect |
+## 옵션
+| 옵션 | 기본값 | 효과 |
 |---|---|---|
-| `ITDA_TLS` | `OFF` | Build the TLS module |
-| `IEUM_BUILD_ITDA`, `IEUM_BUILD_DURE` | `ON` | Build that library |
-| `IEUM_BUILD_TESTS`, `IEUM_BUILD_EXAMPLES` | `ON` at top level | Build tests and examples |
-| `IEUM_INSTALL` | `ON` at top level | Generate install rules |
-| `IEUM_SANITIZE` | `OFF` | AddressSanitizer and UBSan |
+| `ITDA_TLS` | `OFF` | TLS 모듈 빌드 |
+| `IEUM_BUILD_ITDA`, `IEUM_BUILD_DURE` | `ON` | 해당 라이브러리 빌드 |
+| `IEUM_BUILD_TESTS`, `IEUM_BUILD_EXAMPLES` | 최상위일 때 `ON` | 테스트와 예제 빌드 |
+| `IEUM_INSTALL` | 최상위일 때 `ON` | 설치 규칙 생성 |
+| `IEUM_SANITIZE` | `OFF` | AddressSanitizer와 UBSan |

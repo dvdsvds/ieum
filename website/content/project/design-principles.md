@@ -1,12 +1,12 @@
-# Design Principles
-## Values in, values out
-Handlers take values and return values. Lookups such as `header()` return copies, so nothing in ordinary code can dangle. Views are available for hot paths and are named `_view`.
+# 설계 원칙
+## 값으로 받고 값으로 돌려준다
+핸들러는 값을 받고 값을 반환합니다. `header()` 같은 조회는 복사본을 반환하므로 일반 코드에서는 댕글링이 생기지 않습니다. 성능이 중요한 경로를 위해 `_view`로 끝나는 뷰 함수를 제공합니다.
 
-## No external dependencies
-The libraries use the C++20 standard library and Linux. The TLS module wraps OpenSSL instead of implementing cryptography.
+## 외부 의존성 없음
+라이브러리는 C++20 표준 라이브러리와 Linux만 사용합니다. TLS 모듈은 암호화를 직접 구현하지 않고 OpenSSL을 감쌉니다.
 
-## Safe defaults
-The server listens on the loopback address. Headers, bodies, connections and time are limited.
+## 안전한 기본값
+서버는 루프백 주소에서 대기합니다. 헤더, 본문, 연결 수, 시간에 모두 제한이 있습니다.
 
-## Independent libraries
-Each library builds and tests on its own. A dependency is visible as a linked `ieum::<name>` target.
+## 독립된 라이브러리
+각 라이브러리는 따로 빌드하고 테스트합니다. 의존 관계는 링크하는 `ieum::<이름>` 타깃으로 드러납니다.

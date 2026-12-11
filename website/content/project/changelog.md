@@ -1,17 +1,17 @@
-# Changelog
+# 변경 기록
 ## v0.1.2 (2026-12-11)
-- Choose the server certificate by SNI with `TlsContext::add_certificate`.
-- Require client certificates and give handlers the client's name.
-- Send files over plain HTTP/1.1 with `sendfile`.
-- Turn off Nagle's algorithm and send TLS records and files in full packets.
+- `TlsContext::add_certificate`로 SNI에 따라 서버 인증서를 고릅니다.
+- 클라이언트 인증서를 요구하고 핸들러에 클라이언트 이름을 넘깁니다.
+- 일반 HTTP/1.1에서는 `sendfile`로 파일을 보냅니다.
+- Nagle 알고리즘을 끄고 TLS 레코드와 파일을 꽉 찬 패킷으로 보냅니다.
 
 ## v0.1.1 (2026-12-11)
-- HTTP/2, on by default.
-- WebSocket server with `Group` and Origin checks.
-- Request bodies in pieces with `http::Body`.
+- HTTP/2, 기본으로 켜짐.
+- `Group`과 Origin 검사를 갖춘 WebSocket 서버.
+- `http::Body`로 요청 본문을 나눠 받기.
 - IPv6.
-- A time limit for handlers.
-- Fixed the lifetime of requests in bound handlers that take `const Request &`.
+- 핸들러 시간 제한.
+- `const Request &`를 받는 바인딩 핸들러에서 요청 수명 문제 수정.
 
 ## v0.1.0 (2026-12-10)
-- First release: `itda` (TCP, HTTP, JSON, streaming responses and file serving) and the `dure` thread pool.
+- 첫 릴리스: `itda`(TCP, HTTP, JSON, 스트리밍 응답, 파일 제공)와 `dure` 스레드 풀.

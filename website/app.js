@@ -16,8 +16,8 @@ theme.onchange = () => { document.documentElement.dataset.theme = theme.value; t
 
 $$(".copy").forEach((button) => button.onclick = async () => {
   const box = button.closest(".code"), code = $("[role=tabpanel]:not([hidden]) code", box) || $("code", box);
-  try { await navigator.clipboard.writeText(code.textContent); button.textContent = "Copied"; } catch { button.textContent = "Failed"; }
-  setTimeout(() => button.textContent = "Copy", 1500);
+  try { await navigator.clipboard.writeText(code.textContent); button.textContent = "복사됨"; } catch { button.textContent = "실패"; }
+  setTimeout(() => button.textContent = "복사", 1500);
 });
 
 $$("[role=tablist]").forEach((list) => {

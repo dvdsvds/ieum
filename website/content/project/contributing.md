@@ -1,14 +1,14 @@
-# Contributing
-1. Open an issue to discuss the direction before you change code.
-2. Tests must pass in a normal build and in a sanitizer build (`-DIEUM_SANITIZE=ON`).
-3. Keep comments to one line and follow `.clang-format`.
-4. When you change a public API, update the library README and its `docs/`.
-5. Start a new library with `python3 tools/new-lib.py <name>`.
+# 기여하기
+1. 코드를 바꾸기 전에 이슈를 열어 방향을 논의합니다.
+2. 일반 빌드와 새니타이저 빌드(`-DIEUM_SANITIZE=ON`) 모두에서 테스트가 통과해야 합니다.
+3. 주석은 한 줄로 하고 `.clang-format`을 따릅니다.
+4. 공개 API를 바꾸면 라이브러리 README와 `docs/`를 함께 고칩니다.
+5. 새 라이브러리는 `python3 tools/new-lib.py <name>`으로 시작합니다.
 
-## Build and test
+## 빌드와 테스트
 ```sh
 cmake -S . -B build -G Ninja
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
-[Open an issue](https://github.com/dvdsvds/ieum/issues)
+[이슈 열기](https://github.com/dvdsvds/ieum/issues)

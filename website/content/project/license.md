@@ -1,4 +1,5 @@
-# License
+# 라이선스
+IEUM은 MIT 라이선스로 배포됩니다. 아래는 원문입니다.
 ```text
 MIT License
 

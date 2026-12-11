@@ -1,19 +1,19 @@
-# Roadmap
-There are no release dates.
+# 로드맵
+정해진 릴리스 날짜는 없습니다.
 
-## Planned
-| Item | Area |
+## 계획
+| 항목 | 영역 |
 |---|---|
-| HTTP/2 client | itda |
+| HTTP/2 클라이언트 | itda |
 | kTLS | itda |
 | io_uring | itda |
-| Memory library | IEUM |
+| 메모리 라이브러리 | IEUM |
 
-## Known limitations
-- No task cancellation. A handler past its time limit still runs to its end.
-- The client reuses no connections and follows no redirects.
-- File serving has no `Range` requests or cache headers.
-- Name lookup and file reads block the event loop.
-- No WebSocket client or compression.
+## 알려진 제한
+- 작업 취소가 없습니다. 시간 제한을 넘긴 핸들러도 끝까지 실행됩니다.
+- 클라이언트는 연결을 재사용하지 않고 리다이렉트를 따라가지 않습니다.
+- 파일 제공은 `Range` 요청과 캐시 헤더를 지원하지 않습니다.
+- 이름 조회와 파일 읽기는 이벤트 루프를 막습니다.
+- WebSocket 클라이언트와 압축이 없습니다.
 
-Run the server behind a reverse proxy rather than exposing it to the internet.
+서버를 인터넷에 바로 노출하지 말고 리버스 프록시 뒤에서 실행합니다.
