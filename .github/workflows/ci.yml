@@ -21,6 +21,6 @@ jobs:
       - run: cmake --build build -j
       - run: python3 libs/itda/fuzz/seeds.py corpus
       - run: |
-          for name in server hpack json client; do
-            "$(find build -name itda_fuzz_$name -type f)" -max_total_time=60 -timeout=10 corpus/$name
+          for name in server socket files split hpack json client message; do
+            "$(find build -name itda_fuzz_$name -type f)" -max_total_time=45 -timeout=10 -dict=libs/itda/fuzz/http.dict corpus/$name
           done
