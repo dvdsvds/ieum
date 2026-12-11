@@ -226,14 +226,14 @@ def home():
 <div class="banner-text">
 <p class="eyebrow">C++20 · Linux · MIT · v{VERSION}</p>
 <h1>IEUM 문서</h1>
-<p class="lead">Linux용 C++20 코루틴 네트워크 라이브러리 itda와 스레드 풀 dure를 설치하고 사용하는 방법을 안내합니다.</p>
+<p class="lead">IEUM은 Linux용 C++20 라이브러리 모음입니다. 각 라이브러리를 설치하고 사용하는 방법을 안내합니다.</p>
 <p class="actions"><a class="button primary" href="docs/getting-started/">시작하기</a><a class="button ext" href="{REPO}">GitHub에서 보기</a></p>
 </div>
 {hero}
 </div></section>
 <section class="wrap block" aria-labelledby="browse"><h2 id="browse">문서 둘러보기</h2><ul class="cards">{cards}</ul></section>
 </main>"""
-    write("index.html", shell("", "IEUM 문서 · C++20 코루틴 HTTP 서버와 네트워크 라이브러리", "IEUM은 서드파티 의존성 없는 Linux용 C++20 코루틴 HTTP 서버이자 네트워크 라이브러리입니다. OpenSSL은 TLS에만 씁니다.", None, body, ""))
+    write("index.html", shell("", "IEUM 문서", "IEUM은 Linux용 C++20 라이브러리 모음입니다. 각 라이브러리를 설치하고 사용하는 방법을 안내합니다.", None, body, ""))
 
 
 def search_index():
