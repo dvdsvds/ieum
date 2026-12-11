@@ -245,11 +245,13 @@ def home():
         card("시작하기", [p("docs/index"), p("docs/installation"), p("docs/quick-start"), p("docs/structure")]),
         card("라이브러리", [p("libs/index", "라이브러리 목록"), ("새 라이브러리 만들기", "project/contributing/#새-라이브러리-만들기")]),
         card("프로젝트", [p("project/design-principles"), p("project/quality"), p("project/roadmap"), p("project/changelog"), p("project/contributing"), p("project/license")])])
+    facts = "".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in [("언어", "C++20"), ("지원 운영체제", "Linux"), ("라이선스", "MIT"), ("버전", f"v{VERSION}")])
     lead = "IEUM은 Linux용 C++20 라이브러리 패키지입니다. 필요한 라이브러리만 골라 CMake 타깃으로 링크해 씁니다."
     body = f"""<main id="main" class="home">
 <section class="hero"><div class="hero-in">
 <div class="hero-text">
 <h1>IEUM</h1>
+<dl class="facts">{facts}</dl>
 <p class="actions"><a class="button primary" href="docs/">시작하기</a><a class="button" href="libs/">라이브러리 보기</a></p>
 </div>
 </div></section>
