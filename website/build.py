@@ -241,7 +241,6 @@ def card(name, links):
 
 def home():
     p = lambda page, text=None: (text or title(page), url(page))
-    install = re.search(r"```cmake\n(.*?)```", source("docs/installation"), re.S)[1].rstrip()
     cards = "".join([
         card("시작하기", [p("docs/index"), p("docs/installation"), p("docs/quick-start"), p("docs/structure")]),
         card("라이브러리", [p("libs/index", "라이브러리 목록"), ("새 라이브러리 만들기", "project/contributing/#새-라이브러리-만들기")]),
@@ -253,7 +252,6 @@ def home():
 <h1>IEUM</h1>
 <p class="actions"><a class="button primary" href="docs/">시작하기</a><a class="button" href="libs/">라이브러리 보기</a></p>
 </div>
-{block(install, "cmake")}
 </div></section>
 <section class="home-docs" aria-labelledby="browse"><h2 id="browse">문서</h2><ul class="cards">{cards}</ul></section>
 </main>"""
