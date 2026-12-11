@@ -32,6 +32,15 @@ Task<TcpStream> connect(std::string host, std::uint16_t port, Deadline deadline 
 | `send_now(data)` | 블로킹 없이 한 번만 전송 시도 |
 | `close()` | 소켓 닫기 |
 
+## template itda::offload
+`<ieum/itda/offload.hpp>`에 정의되어 있습니다. 블로킹 작업 `work`를 dure 스레드 풀에서 실행한 뒤, 결과나 예외를 가지고 원래 루프에서 코루틴을 재개합니다. `ieum::itda`와 `ieum::dure`를 함께 링크해야 합니다.
+```cpp
+template <class F, class R = std::invoke_result_t<F &>> Task<R> offload(dure::Pool pool, F work);
+```
+```cpp
+{{include offload}}
+```
+
 ## template State
 `State<T>`는 복사본끼리 `T` 하나를 공유합니다. `->`나 `*`로 접근하며, 잠금은 하지 않습니다.
 

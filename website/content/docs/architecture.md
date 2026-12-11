@@ -7,7 +7,7 @@
 | `itda` | 네트워크 | `Threads`. TLS 모듈은 OpenSSL도 필요 |
 | `dure` | 스레드 풀 | `Threads` |
 
-두 라이브러리는 헤더 전용인 `<ieum/itda/offload.hpp>`로 이어집니다. 이 헤더를 쓰려면 두 타깃을 모두 링크해야 합니다.
+dure는 itda에 의존하지 않습니다. 반대로 itda의 헤더 전용 기능인 `<ieum/itda/offload.hpp>`는 dure 풀을 쓰므로, 이 헤더를 쓸 때만 `ieum::dure`도 함께 링크합니다.
 
 ## itda 내부 계층
 | 계층 | 소스 |
