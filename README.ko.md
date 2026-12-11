@@ -85,7 +85,7 @@ cmake -S . -B build && cmake --build build && ./build/app
 
 | 라이브러리 | 설명 | CMake 대상 | 헤더 |
 |---|---|---|---|
-| [itda](libs/itda/README.md) | C++20 코루틴 기반 네트워크 라이브러리. TCP, HTTP 서버와 클라이언트, TLS, JSON을 제공합니다. | `ieum::itda`, `ieum::itda_tls` | `<ieum/itda.hpp>` |
+| [itda](libs/itda/README.md) | C++20 코루틴 기반 네트워크 라이브러리. TCP, HTTP 서버와 클라이언트, WebSocket 서버, TLS, JSON을 제공합니다. | `ieum::itda`, `ieum::itda_tls` | `<ieum/itda.hpp>` |
 | [dure](libs/dure/README.md) | C++20 동시성 라이브러리. 스레드 풀을 제공합니다. | `ieum::dure` | `<ieum/dure.hpp>` |
 
 메모리 라이브러리는 향후 `libs/` 아래에 추가할 예정입니다.

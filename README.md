@@ -39,7 +39,7 @@ HTTP/1.1 400 Bad Request
 
 - A handler is a function that takes values and returns a value.
 - Input that cannot be parsed is answered with 400. Handlers need no `try`/`catch`.
-- HTTP/1.1 server and client, router, streaming, file serving, TLS, JSON, thread pool.
+- HTTP/1.1 server and client, router, WebSocket server, streaming, file serving, TLS, JSON, thread pool.
 
 The project is at an early stage and the API may change. Only Linux is supported.
 
@@ -83,7 +83,7 @@ Each library is built and tested on its own, so you can use only the ones you ne
 
 | Library | Description | CMake target | Header |
 |---|---|---|---|
-| [itda](libs/itda/README.md) | Coroutine networking: TCP, HTTP server and client, TLS, JSON | `ieum::itda`, `ieum::itda_tls` | `<ieum/itda.hpp>` |
+| [itda](libs/itda/README.md) | Coroutine networking: TCP, HTTP server and client, WebSocket server, TLS, JSON | `ieum::itda`, `ieum::itda_tls` | `<ieum/itda.hpp>` |
 | [dure](libs/dure/README.md) | Thread pool | `ieum::dure` | `<ieum/dure.hpp>` |
 
 ## Requirements
