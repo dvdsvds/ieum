@@ -204,8 +204,8 @@ def doc_page(page):
     write(url(page) + "index.html", shell(url(page), f"{title(page)} · IEUM", summary(page), section, body, root))
 
 
-def card(name, groups):
-    inner = "".join(f'<h3>{kind}</h3><ul>' + "".join(f'<li><a href="{href}"{" class=\"ext\"" if href.startswith("http") else ""}>{text}</a></li>' for text, href in links) + "</ul>" for kind, links in groups)
+def card(name, links):
+    inner = "<ul>" + "".join(f'<li><a href="{href}"{" class=\"ext\"" if href.startswith("http") else ""}>{text}</a></li>' for text, href in links) + "</ul>"
     return f'<li class="card"><h2>{name}</h2>{inner}</li>'
 
 
@@ -215,12 +215,12 @@ def home():
     hero = tabs("빠른 예제", [("main.cpp", "{{include hello}}", "cpp"), ("CMakeLists.txt", install, "cmake"), ("터미널", terminal, "console")])
     p = lambda page: (title(page), url(page))
     cards = "".join([
-        card("IEUM 시작하기", [("시작", [p("docs/getting-started"), p("docs/installation")]), ("빠른 시작", [p("docs/quick-start")]), ("튜토리얼", [p("docs/tutorials"), p("docs/examples")])]),
-        card("개념", [("개념", [p("docs/core-concepts"), p("docs/architecture"), p("project/design-principles")]), ("문제 해결", [p("docs/troubleshooting")])]),
-        card("itda 네트워크", [("레퍼런스", [p("api/http"), p("api/client"), p("api/websocket"), p("api/runtime"), p("api/json"), p("api/tls")])]),
-        card("dure 스레드 풀", [("레퍼런스", [p("api/dure")]), ("튜토리얼", [("블로킹 없이 느린 작업 처리", "docs/tutorials/#" + slug("블로킹 없이 느린 작업 처리"))])]),
-        card("새 소식", [("릴리스 노트", [p("project/changelog")]), ("계획", [p("project/roadmap")]), ("품질", [p("project/quality")])]),
-        card("프로젝트", [("기여", [p("project/contributing"), ("GitHub 저장소", REPO), ("이슈", f"{REPO}/issues")]), ("법적 고지", [p("project/license")])])])
+        card("IEUM 시작하기", [p("docs/getting-started"), p("docs/installation"), p("docs/quick-start"), p("docs/tutorials"), p("docs/examples")]),
+        card("개념", [p("docs/core-concepts"), p("docs/architecture"), p("project/design-principles"), p("docs/troubleshooting")]),
+        card("itda 네트워크", [p("api/http"), p("api/client"), p("api/websocket"), p("api/runtime"), p("api/json"), p("api/tls")]),
+        card("dure 스레드 풀", [p("api/dure"), ("블로킹 없이 느린 작업 처리", "docs/tutorials/#" + slug("블로킹 없이 느린 작업 처리"))]),
+        card("새 소식", [p("project/changelog"), p("project/roadmap"), p("project/quality")]),
+        card("프로젝트", [p("project/contributing"), ("GitHub 저장소", REPO), ("이슈", f"{REPO}/issues"), p("project/license")])])
     body = f"""<main id="main" class="home">
 <section class="banner"><div class="wrap banner-grid">
 <div class="banner-text">

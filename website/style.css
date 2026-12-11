@@ -141,8 +141,7 @@ pre:focus-visible { outline-offset: -2px; }
 .cards { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
 .card { padding: 1.4rem 1.5rem 1.5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .card h2 { font-size: 1.12rem; font-weight: 600; letter-spacing: -.01em; padding-bottom: .9rem; margin-bottom: .2rem; border-bottom: 1px solid var(--line); }
-.card h3 { margin-top: 1rem; font: 500 .7rem var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--faint); }
-.card ul { list-style: none; margin-top: .35rem; }
+.card ul { list-style: none; margin-top: .6rem; }
 .card li { padding-block: .2rem; font-size: .94rem; }
 .bar span { display: block; height: .5rem; border-radius: 1px; background: var(--line-strong); }
 .self .bar span { background: var(--accent); }
