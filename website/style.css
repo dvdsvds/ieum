@@ -164,7 +164,7 @@ pre code { font-size: inherit; }
 .facts div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
 .facts dt { font-size: 14px; color: var(--text-3); }
 .facts dd { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
-.hero h1 { margin: 0 0 28px; font-size: 64px; line-height: 1.05; font-weight: 800; letter-spacing: 0.02em; }
+.hero h1 { margin: 0 0 28px; font-size: 96px; line-height: 1; font-weight: 800; letter-spacing: 0.02em; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; }
 .button { display: inline-flex; align-items: center; height: 42px; padding: 0 18px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); color: var(--text); font-weight: 600; font-size: 15px; }
 .button:hover { border-color: var(--text-3); text-decoration: none; }
@@ -220,7 +220,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
   .hero-in { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 56px 20px; }
   .facts dd { font-size: 21px; }
   .facts div { padding: 16px 18px; }
-  .hero h1 { font-size: 48px; }
+  .hero h1 { font-size: 64px; }
   .cards { grid-template-columns: minmax(0, 1fr); }
   .turn { grid-template-columns: 1fr; }
   .turn .next { grid-column: 1; }
