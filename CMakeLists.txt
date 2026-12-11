@@ -7,12 +7,18 @@ option(IEUM_BUILD_EXAMPLES "Build the examples of every library" ${PROJECT_IS_TO
 option(IEUM_INSTALL "Generate the install rules and the ieum CMake package" ${PROJECT_IS_TOP_LEVEL})
 
 option(IEUM_FUZZ "Build the fuzz targets (clang only)" OFF)
+option(IEUM_FUZZ_THREADS "With IEUM_FUZZ: build the threaded target with ThreadSanitizer" OFF)
 if(IEUM_FUZZ)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "IEUM_FUZZ needs clang")
   endif()
-  set(IEUM_SANITIZE ON)
   add_compile_options(-fsanitize=fuzzer-no-link)
+  if(IEUM_FUZZ_THREADS) # ThreadSanitizer does not combine with AddressSanitizer
+    add_compile_options(-fsanitize=thread)
+    add_link_options(-fsanitize=thread)
+  else()
+    set(IEUM_SANITIZE ON)
+  endif()
 endif()
 
 if(IEUM_SANITIZE)
