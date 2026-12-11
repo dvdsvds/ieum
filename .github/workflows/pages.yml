@@ -2,7 +2,7 @@ name: pages
 on:
   push:
     branches: [web]
-    paths: [website/**, .github/workflows/pages.yml]
+    paths: [website/**, libs/itda/examples/**, CMakeLists.txt, LICENSE, .github/workflows/pages.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,8 +18,9 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - run: python3 website/build.py
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: website
+          path: website/_site
       - id: deploy
         uses: actions/deploy-pages@v4
