@@ -159,7 +159,8 @@ pre code { font-size: inherit; }
 .hero { border-bottom: 1px solid var(--line); background: var(--bg-soft); }
 .hero-in { max-width: 1180px; margin: 0 auto; padding: 72px 24px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 56px; align-items: center; }
 .hero h1 { margin: 0 0 16px; font-size: 56px; line-height: 1.1; font-weight: 800; letter-spacing: 0.02em; }
-.lead { margin: 0 0 28px; max-width: 30em; font-size: 19px; line-height: 1.65; color: var(--text-2); }
+.motto { margin: 0 0 32px; font-size: 22px; line-height: 1.6; font-weight: 500; color: var(--text-2); }
+.motto span { color: var(--accent-text); font-weight: 800; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; }
 .button { display: inline-flex; align-items: center; height: 42px; padding: 0 18px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); color: var(--text); font-weight: 600; font-size: 15px; }
 .button:hover { border-color: var(--text-3); text-decoration: none; }

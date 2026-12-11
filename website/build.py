@@ -239,6 +239,9 @@ def card(name, links):
     return f'<li class="card"><h3>{name}</h3><ul>{items}</ul></li>'
 
 
+MOTTO = "<br>".join(f"<span>{w[0]}</span>{w[1:]}" for w in ["Inspire new ideas,", "Extend the ecosystem,", "Unite through code,", "Move forward together."])
+
+
 def home():
     p = lambda page, text=None: (text or title(page), url(page))
     install = re.search(r"```cmake\n(.*?)```", source("docs/installation"), re.S)[1].rstrip()
@@ -251,7 +254,7 @@ def home():
 <section class="hero"><div class="hero-in">
 <div class="hero-text">
 <h1>IEUM</h1>
-<p class="lead">{lead}</p>
+<p class="motto">{MOTTO}</p>
 <p class="actions"><a class="button primary" href="docs/">시작하기</a><a class="button" href="libs/">라이브러리 보기</a></p>
 </div>
 {block(install, "cmake")}
