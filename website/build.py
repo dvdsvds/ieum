@@ -225,7 +225,7 @@ def home():
 <section class="banner"><div class="wrap banner-grid">
 <div class="banner-text">
 <p class="eyebrow">C++20 · Linux · MIT · v{VERSION}</p>
-<h1>IEUM 문서</h1>
+<h1>IEUM</h1>
 <p class="lead">IEUM은 Linux용 C++20 라이브러리 모음입니다. 각 라이브러리를 설치하고 사용하는 방법을 안내합니다.</p>
 <p class="actions"><a class="button primary" href="docs/getting-started/">시작하기</a><a class="button ext" href="{REPO}">GitHub에서 보기</a></p>
 </div>
@@ -233,7 +233,7 @@ def home():
 </div></section>
 <section class="wrap block" aria-labelledby="browse"><h2 id="browse">문서 둘러보기</h2><ul class="cards">{cards}</ul></section>
 </main>"""
-    write("index.html", shell("", "IEUM 문서", "IEUM은 Linux용 C++20 라이브러리 모음입니다. 각 라이브러리를 설치하고 사용하는 방법을 안내합니다.", None, body, ""))
+    write("index.html", shell("", "IEUM", "IEUM은 Linux용 C++20 라이브러리 모음입니다. 각 라이브러리를 설치하고 사용하는 방법을 안내합니다.", None, body, ""))
 
 
 def search_index():
