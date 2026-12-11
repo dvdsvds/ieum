@@ -6,6 +6,15 @@ option(IEUM_BUILD_TESTS "Build the tests of every library" ${PROJECT_IS_TOP_LEVE
 option(IEUM_BUILD_EXAMPLES "Build the examples of every library" ${PROJECT_IS_TOP_LEVEL})
 option(IEUM_INSTALL "Generate the install rules and the ieum CMake package" ${PROJECT_IS_TOP_LEVEL})
 
+option(IEUM_FUZZ "Build the fuzz targets (clang only)" OFF)
+if(IEUM_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "IEUM_FUZZ needs clang")
+  endif()
+  set(IEUM_SANITIZE ON)
+  add_compile_options(-fsanitize=fuzzer-no-link)
+endif()
+
 if(IEUM_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
