@@ -251,9 +251,9 @@ def home():
 <section class="hero"><div class="hero-in">
 <div class="hero-text">
 <h1>IEUM</h1>
-<dl class="facts">{facts}</dl>
 <p class="actions"><a class="button primary" href="docs/">시작하기</a><a class="button" href="libs/">라이브러리 보기</a></p>
 </div>
+<dl class="facts">{facts}</dl>
 </div></section>
 <section class="home-docs" aria-labelledby="browse"><h2 id="browse">문서</h2><ul class="cards">{cards}</ul></section>
 </main>"""

@@ -157,12 +157,14 @@ pre code { font-size: inherit; }
 .rail a.on { border-left-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 
 .hero { border-bottom: 1px solid var(--line); background: var(--bg-soft); }
-.hero-in { max-width: 1180px; margin: 0 auto; padding: 80px 24px; }
-.hero h1 { margin: 0 0 32px; font-size: 64px; line-height: 1.05; font-weight: 800; letter-spacing: 0.02em; }
-.facts { display: flex; flex-wrap: wrap; gap: 16px 48px; margin: 0 0 36px; }
-.facts div { display: flex; flex-direction: column; gap: 2px; }
-.facts dt { font-size: 13px; color: var(--text-3); }
-.facts dd { margin: 0; font-size: 19px; font-weight: 700; color: var(--text); }
+.hero-in { max-width: 1180px; margin: 0 auto; padding: 80px 24px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: center; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; }
+.facts div { display: flex; flex-direction: column; gap: 4px; padding: 22px 26px; }
+.facts div:nth-child(odd) { border-right: 1px solid var(--line); }
+.facts div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+.facts dt { font-size: 14px; color: var(--text-3); }
+.facts dd { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.01em; color: var(--text); }
+.hero h1 { margin: 0 0 28px; font-size: 64px; line-height: 1.05; font-weight: 800; letter-spacing: 0.02em; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; }
 .button { display: inline-flex; align-items: center; height: 42px; padding: 0 18px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); color: var(--text); font-weight: 600; font-size: 15px; }
 .button:hover { border-color: var(--text-3); text-decoration: none; }
@@ -215,7 +217,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
   .toc-toggle { display: inline-block; }
   .content { padding: 16px 20px 48px; }
   .prose h1 { font-size: 28px; }
-  .hero-in { padding: 56px 20px; }
+  .hero-in { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 56px 20px; }
+  .facts dd { font-size: 21px; }
+  .facts div { padding: 16px 18px; }
   .hero h1 { font-size: 48px; }
   .cards { grid-template-columns: minmax(0, 1fr); }
   .turn { grid-template-columns: 1fr; }
