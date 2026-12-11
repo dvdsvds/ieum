@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IEUM: C++20 coroutine HTTP server and networking library</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>IEUM</h1><nav><a href="ko.html">한국어</a> <a href="https://github.com/dvdsvds/ieum">GitHub</a></nav></header>
+<main>
+<p class="lead">A C++20 coroutine HTTP server and networking library with no external dependencies (OpenSSL only for TLS).</p>
+<h2>A whole HTTP server</h2>
+<pre><code>#include &lt;ieum/itda/http.hpp&gt;
+
+namespace itda = ieum::itda;
+using itda::Json;
+using itda::http::Request, itda::http::Response;
+
+Response hello() { return Response::text(&quot;hello\n&quot;); }
+
+Response user(Request request) { return Response::json(Json{{&quot;id&quot;, request.param_int(&quot;id&quot;)}}); }
+
+int main() {
+    itda::http::Router router;
+    router.get(&quot;/&quot;, hello).get(&quot;/users/:id&quot;, user);
+    itda::http::run(8080, router);
+}
+</code></pre>
+<h2>Features</h2>
+<ul><li>HTTP/1.1 and HTTP/2 server with router, streaming and file serving</li><li>WebSocket server</li><li>TLS, SNI and client certificates</li><li>HTTP client</li><li>JSON</li><li>Thread pool (dure)</li></ul>
+<h2>Install</h2>
+<p>Save the code above as main.cpp and put this CMakeLists.txt next to it.</p>
+<pre><code>cmake_minimum_required(VERSION 3.22)
+project(app LANGUAGES CXX)
+
+include(FetchContent)
+FetchContent_Declare(ieum GIT_REPOSITORY https://github.com/dvdsvds/ieum.git GIT_TAG v0.1.2)
+FetchContent_MakeAvailable(ieum)
+
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE ieum::itda)
+</code></pre>
+<pre><code>cmake -S . -B build &amp;&amp; cmake --build build &amp;&amp; ./build/app</code></pre>
+<h2>Documentation</h2>
+<p><a href="https://github.com/dvdsvds/ieum/blob/main/README.md">README</a> · <a href="https://github.com/dvdsvds/ieum/tree/main/libs/itda/docs">itda</a></p>
+<h2>Status</h2>
+<p>Early development (0.x): the API may change. Linux only. Run it behind a reverse proxy rather than exposing it to the internet.</p>
+</main>
+<footer>MIT License</footer>
+</body>
+</html>
