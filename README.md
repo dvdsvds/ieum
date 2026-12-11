@@ -39,7 +39,7 @@ HTTP/1.1 400 Bad Request
 
 - A handler is a function that takes values and returns a value.
 - Input that cannot be parsed is answered with 400. Handlers need no `try`/`catch`.
-- HTTP/1.1 server and client, router, WebSocket server, streaming, file serving, TLS, JSON, thread pool.
+- HTTP/1.1 and HTTP/2 server, HTTP/1.1 client, router, WebSocket server, streaming, file serving, TLS, JSON, thread pool.
 
 The project is at an early stage and the API may change. Only Linux is supported.
 
