@@ -14,10 +14,10 @@ SNIPPETS |= {key: EXAMPLES / f"{name}.cpp" for key, name in dict(router="http_ro
                                                               client="http_client", files="http_files", offload="offload").items()}
 
 LANG = "ko"
-UI = dict(home="홈", docs="문서", api="API 레퍼런스", project="프로젝트", search="검색", search_label="문서 검색", no_hits="결과가 없습니다. 다른 단어로 찾아 보세요.",
-          copy="복사", copied="복사됨", menu="메뉴", close="닫기", skip="본문으로 건너뛰기", toc="목차", filter="제목으로 찾기", on_page="이 문서의 내용",
+UI = dict(home="홈", docs="문서", api="API 레퍼런스", project="프로젝트", search="검색", search_label="문서 검색", no_hits="검색 결과가 없습니다.",
+          copy="복사", copied="복사됨", menu="메뉴", close="닫기", skip="본문으로 건너뛰기", toc="목차", filter="제목으로 필터링", on_page="이 문서의 내용",
           prev="이전", next="다음", edit="GitHub에서 편집", article="문서", overview="개요", theme="테마", dark="어둡게", light="밝게",
-          lost="페이지를 찾을 수 없음", lost_text="요청한 페이지가 없습니다.", back="문서 홈으로 가기")
+          lost="페이지를 찾을 수 없음", lost_text="주소가 바뀌었거나 없는 페이지입니다.", back="문서 홈으로 가기")
 
 TREE = [("docs", UI["docs"], ["docs/getting-started", "docs/installation", "docs/quick-start", "docs/core-concepts", "docs/architecture", "docs/tutorials", "docs/examples", "docs/troubleshooting"]),
         ("api", UI["api"], ["api/index", ("itda", ["api/http", "api/client", "api/websocket", "api/runtime", "api/json", "api/tls"]), ("dure", ["api/dure"])]),
@@ -215,10 +215,10 @@ def home():
     hero = tabs("빠른 예제", [("main.cpp", "{{include hello}}", "cpp"), ("CMakeLists.txt", install, "cmake"), ("터미널", terminal, "console")])
     p = lambda page: (title(page), url(page))
     cards = "".join([
-        card("IEUM 시작하기", [p("docs/getting-started"), p("docs/installation"), p("docs/quick-start"), p("docs/tutorials"), p("docs/examples")]),
+        card("IEUM", [p("docs/getting-started"), p("docs/installation"), p("docs/quick-start"), p("docs/tutorials"), p("docs/examples")]),
         card("개념", [p("docs/core-concepts"), p("docs/architecture"), p("project/design-principles"), p("docs/troubleshooting")]),
-        card("itda 네트워크", [p("api/http"), p("api/client"), p("api/websocket"), p("api/runtime"), p("api/json"), p("api/tls")]),
-        card("dure 스레드 풀", [p("api/dure"), ("블로킹 없이 느린 작업 처리", "docs/tutorials/#" + slug("블로킹 없이 느린 작업 처리"))]),
+        card("itda", [p("api/http"), p("api/client"), p("api/websocket"), p("api/runtime"), p("api/json"), p("api/tls")]),
+        card("dure", [p("api/dure"), ("블로킹 없이 느린 작업 처리", "docs/tutorials/#" + slug("블로킹 없이 느린 작업 처리"))]),
         card("새 소식", [p("project/changelog"), p("project/roadmap"), p("project/quality")]),
         card("프로젝트", [p("project/contributing"), ("GitHub 저장소", REPO), ("이슈", f"{REPO}/issues"), p("project/license")])])
     body = f"""<main id="main" class="home">
@@ -226,7 +226,7 @@ def home():
 <div class="banner-text">
 <p class="eyebrow">C++20 · Linux · MIT · v{VERSION}</p>
 <h1>IEUM 문서</h1>
-<p class="lead">Linux용 C++20 코루틴 네트워크 라이브러리 itda와 스레드 풀 dure의 설치, 개념, API를 다룹니다.</p>
+<p class="lead">Linux용 C++20 코루틴 네트워크 라이브러리 itda와 스레드 풀 dure를 설치하고 사용하는 방법을 안내합니다.</p>
 <p class="actions"><a class="button primary" href="docs/getting-started/">시작하기</a><a class="button ext" href="{REPO}">GitHub에서 보기</a></p>
 </div>
 {hero}

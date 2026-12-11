@@ -1,7 +1,7 @@
 # API 레퍼런스
-아래 내용은 모두 v0.1.2 공개 헤더에서 가져왔습니다. 따로 적지 않으면 이름은 `ieum::itda`에 있습니다.
+IEUM v0.1.2에서 공개된 API를 모듈별로 정리했습니다. 네임스페이스를 따로 적지 않은 항목은 모두 `ieum::itda`에 속합니다.
 
-| 페이지 | 네임스페이스 | 헤더 |
+| 문서 | 네임스페이스 | 헤더 |
 |---|---|---|
 | [HTTP 서버](@api/http) | `ieum::itda::http` | `<ieum/itda/http.hpp>` |
 | [HTTP 클라이언트](@api/client) | `ieum::itda::http` | `<ieum/itda/http.hpp>` |

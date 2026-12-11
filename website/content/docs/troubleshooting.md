@@ -1,31 +1,31 @@
 # 문제 해결
-## 함수를 호출해도 아무 일도 일어나지 않음
-코루틴은 await할 때만 실행됩니다. 버려진 작업은 컴파일러가 경고합니다.
+## 함수를 불렀는데 아무 일도 안 일어남
+코루틴은 `co_await`해야 실행됩니다. 반환값을 버리면 컴파일러가 경고를 띄웁니다.
 ```cpp
 stream.write_all(data);          // 아무것도 보내지 않음
 co_await stream.write_all(data); // 보냄
 ```
 
-## co_await 뒤에 비정상 종료
-spawn한 코루틴은 호출한 쪽의 지역 변수보다 오래 살 수 있습니다. 매개변수는 값으로 받습니다.
+## co_await 다음 줄에서 비정상 종료
+spawn한 코루틴은 호출한 함수의 지역 변수보다 오래 살 수 있습니다. 매개변수는 참조 말고 값으로 받으세요.
 
 ## 모든 연결이 멈춤
-이벤트 루프에서 블로킹 호출이 실행 중입니다. [`itda::offload`](@api/dure)를 사용합니다.
+이벤트 루프에서 블로킹 호출이 돌고 있습니다. [`itda::offload`](@api/dure)로 스레드 풀에 넘기세요.
 
-## 다른 컴퓨터에서 접속할 수 없음
-`Options::host`의 기본값은 `127.0.0.1`입니다. IPv4는 `0.0.0.0`, IPv4와 IPv6 모두는 `::`로 지정합니다.
+## 다른 컴퓨터에서 접속이 안 됨
+`Options::host` 기본값이 `127.0.0.1`입니다. IPv4만 받으려면 `0.0.0.0`, IPv4와 IPv6를 모두 받으려면 `::`로 지정하세요.
 
-## TLS 헤더에서 링크 오류
-`ITDA_TLS`를 `ON`으로 하고 `ieum::itda_tls`를 링크합니다.
+## TLS 헤더를 쓰면 링크 오류가 남
+`ITDA_TLS`를 `ON`으로 켜고 `ieum::itda_tls`를 링크하세요.
 
-## 서버가 503으로 응답함
-핸들러가 `Timeouts::handler`(30초)보다 오래 멈춰 있었습니다. 핸들러 자체는 끝까지 실행됩니다.
+## 503이 돌아옴
+핸들러가 `Timeouts::handler`(기본 30초)보다 오래 기다렸습니다. 응답은 503으로 나가지만 핸들러는 끝까지 실행됩니다.
 
-## 서버가 413으로 응답함
-한 번에 받는 본문은 1 MiB로 제한됩니다. 더 큰 본문은 `http::Body`로 받으며, `Limits::max_streamed_body`(100 MiB)까지 받을 수 있습니다.
+## 413이 돌아옴
+한 번에 받는 요청 본문은 1 MiB까지입니다. 더 큰 본문은 `http::Body`로 나눠 받으면 `Limits::max_streamed_body`(100 MiB)까지 받을 수 있습니다.
 
-## 브라우저의 WebSocket이 403을 받음
-페이지가 다른 출처(origin)에 있습니다. `Router::allow_origin`으로 추가합니다.
+## 브라우저 WebSocket이 403을 받음
+페이지 출처(origin)가 서버와 다릅니다. `Router::allow_origin`으로 허용할 출처를 추가하세요.
 
-## 수명 버그 찾기
-`-DIEUM_SANITIZE=ON`으로 빌드합니다.
+## 수명 관련 버그 찾기
+`-DIEUM_SANITIZE=ON`으로 빌드하면 AddressSanitizer와 UBSan으로 잡을 수 있습니다.

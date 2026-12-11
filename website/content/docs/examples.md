@@ -1,5 +1,5 @@
 # 예제
-[`libs/itda/examples`](https://github.com/dvdsvds/ieum/tree/main/libs/itda/examples)에 있는 프로그램이며, 사이트를 빌드할 때 저장소에서 복사합니다.
+저장소의 [`libs/itda/examples`](https://github.com/dvdsvds/ieum/tree/main/libs/itda/examples)에 있는 예제입니다. 사이트를 빌드할 때마다 저장소에서 그대로 가져옵니다.
 
 ## 라우터
 ```cpp
@@ -13,7 +13,7 @@
 ```cpp
 {{include chat}}
 ```
-## TCP 줄 서버
+## TCP 줄 단위 서버
 ```cpp
 {{include tcp}}
 ```
