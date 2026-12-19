@@ -2,6 +2,7 @@
 
 ## 릴리스 전
 
+- 성능: `Group::post`, `post_binary`가 다른 스레드의 연결마다 호출하고 복사하던 것을 스레드마다 한 번으로 줄였습니다.
 - HTTP/1.1 응답에 `Connection: keep-alive` 헤더를 붙이지 않습니다(HTTP/1.1은 기본이 연결 유지). HTTP/1.0 클라이언트와 `Connection: close`는 그대로입니다.
 - 성능: JSON 응답의 힙 할당을 줄였습니다. `Json::Array`, `Json::Object`를 `Json`에 옮겨 담을 때 원소를 다시 만들지 않습니다.
 
